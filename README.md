@@ -1,0 +1,145 @@
+# Hunger Games Simulator
+
+A web-based Hunger Games simulator. You create tributes (with a photo, stats, skills and height), pick an arena, and run the Games turn by turn (day, night, day...). Tributes you control get decisions to make ("Maks, Misha wants to team up", "Oleksii, you have no water, will you drink from the river?"). Bots decide for themselves.
+
+## Requirements
+
+- Docker with the Compose plugin
+- (local backend development only) [uv](https://docs.astral.sh/uv/) and Python 3.12+
+
+## 1. Configure
+
+```bash
+cp .env.example .env   # optional, every value has a default
+```
+
+## 2. Run
+
+```bash
+docker compose up --build
+```
+
+- UI: http://localhost:8080
+- API docs (Swagger): http://localhost:8000/docs
+- Postgres: `localhost:5432` (user/pass/db from `.env`, default `hunger`/`hunger`/`hunger_games`)
+
+On startup the backend runs `alembic upgrade head` and seeds 6 arenas. Both steps are safe to repeat.
+
+For hot reload of backend code and frontend files:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
+```
+
+## 3. Develop the backend locally
+
+```bash
+cd backend
+uv sync
+uv run pytest                      # in-memory SQLite, no DB needed
+TEST_DATABASE_URL=postgresql+psycopg://hunger:hunger@localhost:5432/hg_test uv run pytest   # against Postgres
+```
+
+After changing models:
+
+```bash
+uv run alembic revision --autogenerate -m "describe change"
+uv run alembic upgrade head
+```
+
+---
+
+## Project structure
+
+```
+hunger-games/
+├── docker-compose.yml          # db (postgres:17) + backend (FastAPI) + frontend (nginx)
+├── docker-compose.dev.yml      # hot-reload overrides
+├── backend/
+│   ├── Dockerfile, entrypoint.sh (migrate → seed → uvicorn)
+│   ├── alembic/                # migrations
+│   ├── app/
+│   │   ├── main.py             # FastAPI app, /api routers, /uploads static
+│   │   ├── models/             # Tribute, Arena, Game, Participant, GameEvent, Choice
+│   │   ├── schemas/            # Pydantic request/response models
+│   │   ├── api/routes/         # tributes, arenas, games
+│   │   ├── engine/             # the simulation (no HTTP inside, easy to test / reuse)
+│   │   │   ├── simulation.py   # game loop: advance(), resolve_choice()
+│   │   │   ├── context.py      # per-turn toolbox: stat checks, damage, fights, logging
+│   │   │   ├── events/         # one file per family of events
+│   │   │   ├── hazards.py      # arena-wide disasters
+│   │   │   ├── items.py        # weapons and supplies
+│   │   │   └── policies.py     # how bots decide (ML hook)
+│   │   └── seed/arenas.py      # arena "database"
+│   └── tests/
+└── frontend/                   # bare-minimum static UI (plain HTML/JS) behind nginx
+```
+
+## How the simulation works
+
+- **Tribute** is a reusable character: stats 1–10 (strength, agility, intelligence, charisma, survival, stealth), free-form `skills` tags, height, photo. Height matters: ≥185 cm gives +1 strength (reach), ≥190 cm gives −1 stealth, ≤160 cm gives +1 stealth.
+- **Participant** is a tribute's state inside one game: health, hunger, thirst, inventory, alliance, kills, placement. It is `controller: human | bot`.
+- **Arena specialities** drive the events: `water_availability`, `water_safety`, `food_availability`, `hazard_frequency`, `climate`, `hazards` and `features`. In Scorched Dunes most deaths are from dehydration. In Drowned City the canal water is usually poisoned.
+- **Turn loop** (`POST /api/games/{id}/advance`):
+  1. Hunger and thirst go up (faster in hot or dry arenas).
+  2. A hazard may hit part of the field.
+  3. Each living tribute gets one event, picked by weight. Events are either **auto** (forage, rest, find item) or **choice** (cornucopia, alliance offer, encounter, thirst, hunger).
+  4. Bots resolve their choices immediately via the policy. Human choices stay pending, and the game status becomes `awaiting_choices`.
+- **Answer a choice** with `POST /api/games/{id}/choices/{choice_id}` `{"option": "drink_river"}`. Once all choices are answered you can advance again.
+- **Outcomes** are a d20 check: `d20 + stat + 3 per matching skill + bonus ≥ difficulty`.
+- **Replayable**: each turn's RNG is seeded from `(game.seed, turn)`, so the same seed with the same decisions tells the same story.
+- **Choice options depend on context**: you only see "drink from your water bottle" if you have one, "purify with iodine" only if you have iodine and the arena has a river, and "ambush" only if you're armed.
+
+### Add a new event
+
+```python
+# backend/app/engine/events/needs.py (or a new file)
+class Storm(ChoiceEvent):
+    key = "storm_shelter"
+    phases = ("night",)
+
+    def weight(self, ctx, p):
+        return 1.0 if "caves" in ctx.arena.features else 0.0
+
+    def build(self, ctx, p):
+        return ChoiceSpec(prompt=f"{ctx.n(p)}, a storm is coming...",
+                          options=[Option("cave", "Hide in a cave"), Option("tree", "Climb a tree")])
+
+    def resolve(self, ctx, p, option, context):
+        ...
+        return "narrative outcome"
+```
+
+Then add `Storm()` to `EVENTS` in `engine/events/__init__.py`. If bots should play it sensibly, add the option keys to `OPTION_STAT` in `policies.py`.
+
+### Add an arena
+
+Add it to `app/seed/arenas.py` (it's seeded on the next start), or `POST /api/arenas`. Hazard keys must exist in `engine/hazards.py` (`GET /api/arenas/hazards` lists them).
+
+## ML hook
+
+`engine/policies.py` defines a `DecisionPolicy` protocol. `HeuristicPolicy` is the default. Write e.g. `ModelPolicy.choose(ctx, participant, choice) -> option_key` and return it from `get_policy()`.
+
+The `choices` table already stores every decision (human and bot): event, prompt, options, context, chosen option, who decided, and the outcome. Together with participant state and the `game_events` log, that's your training dataset (`GET /api/games/{id}/choices`).
+
+## API overview
+
+| Method | Path | |
+|---|---|---|
+| GET/POST | `/api/tributes` | list / create |
+| GET/PATCH/DELETE | `/api/tributes/{id}` | |
+| POST | `/api/tributes/{id}/photo` | multipart `file` (jpeg/png/webp/gif, max 5 MB) |
+| GET/POST | `/api/arenas` | |
+| GET | `/api/arenas/hazards` | known hazard keys |
+| GET/POST | `/api/games` | create: `{name, arena_id, seed?, tributes: [{tribute_id, controller}]}` |
+| GET | `/api/games/{id}` | state + pending choices |
+| POST | `/api/games/{id}/advance` | run next phase |
+| POST | `/api/games/{id}/choices/{choice_id}` | `{option}` |
+| GET | `/api/games/{id}/events?after_id=` | narrative log (poll with `after_id`) |
+| GET | `/api/games/{id}/choices` | full decision history |
+
+## Known limitations / next steps
+
+- When a human tribute is the *target* of an alliance offer or encounter, the initiator decides. Only the initiator gets a prompt.
+- No auth yet: anyone with the URL can play any game.
+- Photos live on a Docker volume (`uploads`). Move them to S3/MinIO before deploying anywhere real.

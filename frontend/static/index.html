@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hunger Games Simulator</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <h1>Hunger Games Simulator</h1>
+  <nav>
+    <button data-tab="tributes">Tributes</button>
+    <button data-tab="arenas">Arenas</button>
+    <button data-tab="new-game">New game</button>
+    <button data-tab="games">Games</button>
+  </nav>
+  <p id="error" class="error" hidden></p>
+
+  <!-- Tributes -->
+  <section id="tributes">
+    <h2>Add tribute</h2>
+    <form id="tribute-form">
+      <label>Name <input name="name" required maxlength="100"></label>
+      <label>District <input name="district" type="number" min="1" max="12"></label>
+      <label>Age <input name="age" type="number" min="12" max="18"></label>
+      <label>Gender <input name="gender" maxlength="20"></label>
+      <label>Height (cm) <input name="height_cm" type="number" min="100" max="230"></label>
+      <fieldset>
+        <legend>Stats (1-10)</legend>
+        <label>Strength <input name="strength" type="number" min="1" max="10" value="5"></label>
+        <label>Agility <input name="agility" type="number" min="1" max="10" value="5"></label>
+        <label>Intelligence <input name="intelligence" type="number" min="1" max="10" value="5"></label>
+        <label>Charisma <input name="charisma" type="number" min="1" max="10" value="5"></label>
+        <label>Survival <input name="survival" type="number" min="1" max="10" value="5"></label>
+        <label>Stealth <input name="stealth" type="number" min="1" max="10" value="5"></label>
+      </fieldset>
+      <label>Skills (comma separated) <input name="skills" placeholder="archery, swimming, camouflage"></label>
+      <label>Bio <textarea name="bio" rows="2"></textarea></label>
+      <label>Photo <input name="photo" type="file" accept="image/*"></label>
+      <button type="submit">Add tribute</button>
+    </form>
+    <h2>All tributes</h2>
+    <div id="tribute-list"></div>
+  </section>
+
+  <!-- Arenas -->
+  <section id="arenas" hidden>
+    <h2>Arenas</h2>
+    <div id="arena-list"></div>
+  </section>
+
+  <!-- New game -->
+  <section id="new-game" hidden>
+    <h2>New game</h2>
+    <form id="game-form">
+      <label>Name <input name="name" required value="The Games"></label>
+      <label>Arena <select name="arena_id" id="arena-select" required></select></label>
+      <label>Seed (optional) <input name="seed" type="number"></label>
+      <p>Pick tributes. Tick "you decide" for the ones whose choices you'll make; the rest are bots.</p>
+      <table id="entry-table"></table>
+      <button type="submit">Start game</button>
+    </form>
+  </section>
+
+  <!-- Games -->
+  <section id="games" hidden>
+    <h2>Games</h2>
+    <div id="game-list"></div>
+    <div id="game-view" hidden>
+      <h2 id="game-title"></h2>
+      <p id="game-status"></p>
+      <button id="advance-btn">Advance to next phase</button>
+      <div id="choices"></div>
+      <h3>Tributes</h3>
+      <table id="participants"></table>
+      <h3>Log</h3>
+      <ol id="log"></ol>
+    </div>
+  </section>
+
+  <script src="app.js"></script>
+</body>
+</html>

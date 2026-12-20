@@ -1,0 +1,154 @@
+// Bare-minimum UI: plain JS, no build step. Talks to the backend through /api (nginx proxy).
+
+const $ = (sel) => document.querySelector(sel);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+let currentGameId = null;
+
+async function api(path, options = {}) {
+  const res = await fetch(`/api${path}`, options);
+  if (!res.ok) {
+    let msg = `${res.status} ${res.statusText}`;
+    try { const body = await res.json(); msg = typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail); } catch {}
+    throw new Error(msg);
+  }
+  return res.status === 204 ? null : res.json();
+}
+const postJson = (path, body) => api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
+function showError(err) {
+  const el = $("#error");
+  el.textContent = err ? err.message : "";
+  el.hidden = !err;
+}
+async function run(fn) { try { showError(null); await fn(); } catch (e) { showError(e); } }
+
+// ---- tabs ------------------------------------------------------------------
+document.querySelectorAll("nav button").forEach((btn) =>
+  btn.addEventListener("click", () => run(() => showTab(btn.dataset.tab))));
+
+async function showTab(tab) {
+  document.querySelectorAll("section").forEach((s) => (s.hidden = s.id !== tab));
+  if (tab === "tributes") await loadTributes();
+  if (tab === "arenas") await loadArenas();
+  if (tab === "new-game") await loadNewGame();
+  if (tab === "games") await loadGames();
+}
+
+// ---- tributes --------------------------------------------------------------
+async function loadTributes() {
+  const tributes = await api("/tributes");
+  $("#tribute-list").innerHTML = `<table><tr><th></th><th>Name</th><th>D</th><th>Age</th><th>Height</th>
+    <th>STR</th><th>AGI</th><th>INT</th><th>CHA</th><th>SUR</th><th>STE</th><th>Skills</th><th></th></tr>
+    ${tributes.map((t) => `<tr>
+      <td>${t.photo_url ? `<img class="thumb" src="${esc(t.photo_url)}">` : ""}</td>
+      <td>${esc(t.name)}</td><td>${esc(t.district)}</td><td>${esc(t.age)}</td><td>${esc(t.height_cm)}</td>
+      <td>${t.strength}</td><td>${t.agility}</td><td>${t.intelligence}</td><td>${t.charisma}</td><td>${t.survival}</td><td>${t.stealth}</td>
+      <td>${esc(t.skills.join(", "))}</td>
+      <td><button data-delete="${t.id}">Delete</button></td></tr>`).join("")}</table>`;
+  document.querySelectorAll("[data-delete]").forEach((b) =>
+    b.addEventListener("click", () => run(async () => { await api(`/tributes/${b.dataset.delete}`, { method: "DELETE" }); await loadTributes(); })));
+}
+
+$("#tribute-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  run(async () => {
+    const form = new FormData(e.target);
+    const body = {};
+    for (const [k, v] of form.entries()) {
+      if (k === "photo" || v === "") continue;
+      body[k] = ["name", "gender", "bio"].includes(k) ? v : k === "skills" ? null : Number(v);
+    }
+    body.skills = (form.get("skills") || "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+    const tribute = await postJson("/tributes", body);
+    const photo = form.get("photo");
+    if (photo && photo.size) {
+      const fd = new FormData();
+      fd.append("file", photo);
+      await api(`/tributes/${tribute.id}/photo`, { method: "POST", body: fd });
+    }
+    e.target.reset();
+    await loadTributes();
+  });
+});
+
+// ---- arenas ----------------------------------------------------------------
+async function loadArenas() {
+  const arenas = await api("/arenas");
+  $("#arena-list").innerHTML = `<table><tr><th>Name</th><th>Terrain</th><th>Climate</th><th>Water</th><th>Water safety</th>
+    <th>Food</th><th>Hazard freq.</th><th>Hazards</th><th>Features</th></tr>
+    ${arenas.map((a) => `<tr><td title="${esc(a.description)}">${esc(a.name)}</td><td>${esc(a.terrain)}</td><td>${esc(a.climate)}</td>
+      <td>${a.water_availability}</td><td>${a.water_safety}</td><td>${a.food_availability}</td><td>${a.hazard_frequency}</td>
+      <td>${esc(a.hazards.join(", "))}</td><td>${esc(a.features.join(", "))}</td></tr>`).join("")}</table>`;
+}
+
+// ---- new game --------------------------------------------------------------
+async function loadNewGame() {
+  const [arenas, tributes] = await Promise.all([api("/arenas"), api("/tributes")]);
+  $("#arena-select").innerHTML = arenas.map((a) => `<option value="${a.id}">${esc(a.name)}</option>`).join("");
+  $("#entry-table").innerHTML = `<tr><th>Enter</th><th>Tribute</th><th>You decide</th></tr>` +
+    tributes.map((t) => `<tr><td><input type="checkbox" name="enter" value="${t.id}" checked></td>
+      <td>${esc(t.name)} (D${esc(t.district)})</td><td><input type="checkbox" name="human" value="${t.id}"></td></tr>`).join("");
+}
+
+$("#game-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  run(async () => {
+    const form = new FormData(e.target);
+    const humans = new Set(form.getAll("human"));
+    const body = {
+      name: form.get("name"),
+      arena_id: Number(form.get("arena_id")),
+      tributes: form.getAll("enter").map((id) => ({ tribute_id: Number(id), controller: humans.has(id) ? "human" : "bot" })),
+    };
+    if (form.get("seed")) body.seed = Number(form.get("seed"));
+    const game = await postJson("/games", body);
+    currentGameId = game.id;
+    await showTab("games");
+  });
+});
+
+// ---- games -----------------------------------------------------------------
+async function loadGames() {
+  const games = await api("/games");
+  $("#game-list").innerHTML = games.length ? `<ul>${games.map((g) =>
+    `<li><a href="#" data-game="${g.id}">#${g.id} ${esc(g.name)}</a> (${esc(g.status)}, day ${g.day})</li>`).join("")}</ul>` : "<p>No games yet.</p>";
+  document.querySelectorAll("[data-game]").forEach((a) =>
+    a.addEventListener("click", (e) => { e.preventDefault(); currentGameId = Number(a.dataset.game); run(renderGame); }));
+  if (currentGameId) await renderGame();
+}
+
+async function renderGame() {
+  const [game, events] = await Promise.all([api(`/games/${currentGameId}`), api(`/games/${currentGameId}/events`)]);
+  $("#game-view").hidden = false;
+  $("#game-title").textContent = `#${game.id} ${game.name} (${game.arena.name})`;
+  $("#game-status").textContent = `Status: ${game.status} · ${game.turn ? `Day ${game.day}, ${game.phase}` : "not started"} · seed ${game.seed}`;
+  $("#advance-btn").disabled = game.status !== "in_progress";
+
+  const byId = Object.fromEntries(game.participants.map((p) => [p.id, p]));
+  $("#choices").innerHTML = game.pending_choices.map((c) => `<div class="choice">
+      <strong>${esc(byId[c.participant_id]?.name)}</strong>: ${esc(c.prompt)}
+      ${c.options.map((o) => `<button data-choice="${c.id}" data-option="${esc(o.key)}">${esc(o.label)}</button>`).join("")}
+    </div>`).join("");
+  document.querySelectorAll("[data-choice]").forEach((b) =>
+    b.addEventListener("click", () => run(async () => {
+      await postJson(`/games/${currentGameId}/choices/${b.dataset.choice}`, { option: b.dataset.option });
+      await loadGames();
+    })));
+
+  $("#participants").innerHTML = `<tr><th></th><th>Name</th><th>Ctrl</th><th>HP</th><th>Hunger</th><th>Thirst</th>
+    <th>Inventory</th><th>Alliance</th><th>Kills</th><th>Place</th><th>Fate</th></tr>` +
+    game.participants.map((p) => `<tr class="${p.alive ? "" : "dead"}">
+      <td>${p.photo_url ? `<img class="thumb" src="${esc(p.photo_url)}">` : ""}</td>
+      <td>${esc(p.name)}</td><td>${esc(p.controller)}</td><td>${p.health}</td><td>${p.hunger}</td><td>${p.thirst}</td>
+      <td>${esc(p.inventory.join(", "))}</td><td>${esc(p.alliance_id)}</td><td>${p.kills}</td>
+      <td>${esc(p.placement)}</td><td>${esc(p.death_cause)}</td></tr>`).join("");
+
+  $("#log").innerHTML = events.map((e) => `<li class="${esc(e.kind)}">${esc(e.text)}</li>`).join("");
+}
+
+$("#advance-btn").addEventListener("click", () => run(async () => {
+  await api(`/games/${currentGameId}/advance`, { method: "POST" });
+  await loadGames();
+}));
+
+run(() => showTab("tributes"));

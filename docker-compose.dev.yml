@@ -1,0 +1,12 @@
+# Dev overrides: hot reload for backend code and live-edited frontend files.
+# docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
+services:
+  backend:
+    command: ["--reload"]
+    volumes:
+      - ./backend/app:/app/app
+      - ./backend/alembic:/app/alembic
+
+  frontend:
+    volumes:
+      - ./frontend/static:/usr/share/nginx/html:ro

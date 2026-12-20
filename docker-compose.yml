@@ -1,0 +1,48 @@
+name: hunger-games
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-hunger}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-hunger}
+      POSTGRES_DB: ${POSTGRES_DB:-hunger_games}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:${DB_PORT:-5432}:5432"  # for local DB tools (DBeaver, psql)
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  backend:
+    build: ./backend
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-hunger}:${POSTGRES_PASSWORD:-hunger}@db:5432/${POSTGRES_DB:-hunger_games}
+      UPLOAD_DIR: /data/uploads
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-5}
+      CORS_ORIGINS: '["http://localhost:${WEB_PORT:-8080}"]'
+    volumes:
+      - uploads:/data/uploads
+    ports:
+      - "127.0.0.1:${API_PORT:-8000}:8000"  # Swagger UI at http://localhost:8000/docs
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "${WEB_PORT:-8080}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  uploads:

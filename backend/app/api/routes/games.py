@@ -1,0 +1,86 @@
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.db import get_session
+from app.engine import GameError, advance, create_game, resolve_choice
+from app.models import Arena, Game, GameEvent, Tribute
+from app.schemas.game import ChoiceAnswer, ChoiceRead, EventRead, GameCreate, GameDetail, GameSummary
+
+router = APIRouter(prefix="/games", tags=["games"])
+
+
+def _get_or_404(session: Session, game_id: int) -> Game:
+    # Lock the row so two concurrent "advance" calls can't run the same turn twice.
+    game = session.scalar(select(Game).where(Game.id == game_id).with_for_update())
+    if game is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Game not found")
+    return game
+
+
+@router.get("", response_model=list[GameSummary])
+def list_games(session: Session = Depends(get_session)):
+    return session.scalars(select(Game).order_by(Game.id.desc())).all()
+
+
+@router.post("", response_model=GameDetail, status_code=status.HTTP_201_CREATED)
+def new_game(data: GameCreate, session: Session = Depends(get_session)):
+    arena = session.get(Arena, data.arena_id)
+    if arena is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Arena not found")
+    ids = [e.tribute_id for e in data.tributes]
+    if len(set(ids)) != len(ids):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "A tribute can only enter once")
+    tributes = {t.id: t for t in session.scalars(select(Tribute).where(Tribute.id.in_(ids)))}
+    missing = set(ids) - set(tributes)
+    if missing:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"Tributes not found: {sorted(missing)}")
+    try:
+        game = create_game(session, name=data.name, arena=arena, seed=data.seed,
+                           entries=[(tributes[e.tribute_id], e.controller) for e in data.tributes])
+    except GameError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc))
+    session.commit()
+    return game
+
+
+@router.get("/{game_id}", response_model=GameDetail)
+def get_game(game_id: int, session: Session = Depends(get_session)):
+    return _get_or_404(session, game_id)
+
+
+@router.get("/{game_id}/events", response_model=list[EventRead])
+def get_events(game_id: int, after_id: int = 0, session: Session = Depends(get_session)):
+    """Use after_id to poll only new log lines."""
+    _get_or_404(session, game_id)
+    return session.scalars(
+        select(GameEvent).where(GameEvent.game_id == game_id, GameEvent.id > after_id).order_by(GameEvent.id)
+    ).all()
+
+
+@router.get("/{game_id}/choices", response_model=list[ChoiceRead])
+def get_choices(game_id: int, session: Session = Depends(get_session)):
+    """Full decision history (useful for replays and as ML training data)."""
+    return _get_or_404(session, game_id).choices
+
+
+@router.post("/{game_id}/advance", response_model=GameDetail)
+def advance_game(game_id: int, session: Session = Depends(get_session)):
+    game = _get_or_404(session, game_id)
+    try:
+        advance(session, game)
+    except GameError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc))
+    session.commit()
+    return game
+
+
+@router.post("/{game_id}/choices/{choice_id}", response_model=GameDetail)
+def answer_choice(game_id: int, choice_id: int, answer: ChoiceAnswer, session: Session = Depends(get_session)):
+    game = _get_or_404(session, game_id)
+    try:
+        resolve_choice(session, game, choice_id, answer.option)
+    except GameError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc))
+    session.commit()
+    return game
