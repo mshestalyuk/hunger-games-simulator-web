@@ -25,6 +25,11 @@ services:
       UPLOAD_DIR: /data/uploads
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-5}
       CORS_ORIGINS: '["http://localhost:${WEB_PORT:-8080}"]'
+      # Bio -> stats/skills. With an API key, Claude reads bios in any language;
+      # without one, offline keyword rules are used.
+      PROFILER: ${PROFILER:-auto}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      PROFILER_MODEL: ${PROFILER_MODEL:-claude-haiku-5-5}
     volumes:
       - uploads:/data/uploads
     ports:

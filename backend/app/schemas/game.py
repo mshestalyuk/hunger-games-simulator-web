@@ -2,6 +2,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.engine.simulation import MAX_TRIBUTES
 from app.schemas.arena import ArenaRead
 
 
@@ -13,7 +14,7 @@ class GameEntry(BaseModel):
 class GameCreate(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     arena_id: int
-    tributes: list[GameEntry] = Field(min_length=2)
+    tributes: list[GameEntry] = Field(min_length=2, max_length=MAX_TRIBUTES)
     seed: int | None = None
 
 

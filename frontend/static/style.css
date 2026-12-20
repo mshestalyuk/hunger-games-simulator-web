@@ -8,6 +8,9 @@ table { border-collapse: collapse; margin: .5rem 0; }
 td, th { border: 1px solid #ccc; padding: .25rem .5rem; text-align: left; vertical-align: top; }
 img.thumb { width: 40px; height: 40px; object-fit: cover; }
 .dead { opacity: .45; }
+.notes { font-size: .8rem; color: #555; margin: 0; padding-left: 1rem; }
+#preview { border: 1px dashed #999; padding: .25rem .5rem; margin: .5rem 0; }
+#preview:empty { display: none; }
 .error { color: #b00; }
 .choice { border: 2px solid #c60; padding: .5rem; margin: .5rem 0; }
 .choice button { display: block; margin: .25rem 0; }

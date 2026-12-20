@@ -2,23 +2,14 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
-Stat = Field(default=5, ge=1, le=10)
-
 
 class TributeBase(BaseModel):
     name: str = Field(min_length=1, max_length=100)
-    district: int | None = Field(default=None, ge=1, le=12)
-    age: int | None = Field(default=None, ge=12, le=18)
+    age: int | None = Field(default=None, ge=0, le=150)
     gender: str | None = Field(default=None, max_length=20)
-    height_cm: int | None = Field(default=None, ge=100, le=230)
-    bio: str | None = None
-    strength: int = Stat
-    agility: int = Stat
-    intelligence: int = Stat
-    charisma: int = Stat
-    survival: int = Stat
-    stealth: int = Stat
-    skills: list[str] = Field(default_factory=list, description="Tags like archery, swimming, camouflage")
+    height_cm: int | None = Field(default=None, ge=40, le=260)
+    bio: str = Field(min_length=1, max_length=4000,
+                     description="Free text. Stats and skills are generated from it.")
 
 
 class TributeCreate(TributeBase):
@@ -26,26 +17,54 @@ class TributeCreate(TributeBase):
 
 
 class TributeUpdate(BaseModel):
-    """All fields optional for PATCH."""
+    """All fields optional for PATCH. Changing bio, age or height regenerates the stats."""
 
     name: str | None = Field(default=None, min_length=1, max_length=100)
-    district: int | None = Field(default=None, ge=1, le=12)
-    age: int | None = Field(default=None, ge=12, le=18)
+    age: int | None = Field(default=None, ge=0, le=150)
+    gender: str | None = Field(default=None, max_length=20)
+    height_cm: int | None = Field(default=None, ge=40, le=260)
+    bio: str | None = Field(default=None, min_length=1, max_length=4000)
+
+
+class ProfilePreviewRequest(BaseModel):
+    bio: str = Field(min_length=1, max_length=4000)
+    age: int | None = Field(default=None, ge=0, le=150)
     gender: str | None = None
-    height_cm: int | None = Field(default=None, ge=100, le=230)
-    bio: str | None = None
-    strength: int | None = Field(default=None, ge=1, le=10)
-    agility: int | None = Field(default=None, ge=1, le=10)
-    intelligence: int | None = Field(default=None, ge=1, le=10)
-    charisma: int | None = Field(default=None, ge=1, le=10)
-    survival: int | None = Field(default=None, ge=1, le=10)
-    stealth: int | None = Field(default=None, ge=1, le=10)
-    skills: list[str] | None = None
+    height_cm: int | None = Field(default=None, ge=40, le=260)
 
 
-class TributeRead(TributeBase):
+class ProfileRead(BaseModel):
+    strength: int
+    agility: int
+    intelligence: int
+    charisma: int
+    survival: int
+    stealth: int
+    skills: list[str]
+    profile_source: str
+    profile_notes: list[str]
+
+
+class TributeRead(BaseModel):
+    """Response model. No input constraints here: tributes created before bios were
+    required (migration 0002) have an empty bio and must still be readable."""
+
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    name: str
+    age: int | None
+    gender: str | None
+    height_cm: int | None
+    bio: str
+    strength: int
+    agility: int
+    intelligence: int
+    charisma: int
+    survival: int
+    stealth: int
+    skills: list[str]
+    profile_source: str | None
+    profile_notes: list[str] = []
     photo_url: str | None = None
     created_at: datetime

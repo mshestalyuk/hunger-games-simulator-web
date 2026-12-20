@@ -11,6 +11,11 @@ class Settings(BaseSettings):
     max_upload_mb: int = 5
     cors_origins: list[str] = ["http://localhost:8080"]
 
+    # Bio -> stats/skills. See app/profiling/__init__.py
+    profiler: str = "auto"  # auto | keywords | llm
+    anthropic_api_key: str | None = None
+    profiler_model: str = "claude-haiku-5-5"
+
 
 @lru_cache
 def get_settings() -> Settings:

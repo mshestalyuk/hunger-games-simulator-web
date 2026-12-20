@@ -103,6 +103,6 @@ class Encounter(ChoiceEvent):
                 return f"{ctx.n(p)} slips away before {ctx.n(q)} notices."
             return f"A branch snaps. {ctx.n(q)} spots {ctx.n(p)}. " + ctx.fight(q, p)
         # call_truce
-        if ctx.check(p, "charisma", 15):
+        if ctx.check(p, "charisma", 15, ("persuasion",)):
             return f"{ctx.n(p)} talks {ctx.n(q)} down. They agree to leave each other alone, for now."
         return f"{ctx.n(q)} doesn't trust {ctx.n(p)}. " + ctx.fight(q, p)

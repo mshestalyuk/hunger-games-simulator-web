@@ -1,6 +1,6 @@
 # Hunger Games Simulator
 
-A web-based Hunger Games simulator. You create tributes (with a photo, stats, skills and height), pick an arena, and run the Games turn by turn (day, night, day...). Tributes you control get decisions to make ("Maks, Misha wants to team up", "Oleksii, you have no water, will you drink from the river?"). Bots decide for themselves.
+A web-based Hunger Games simulator. You create up to 12 tributes by writing a short bio (plus optional photo, age and height). Their stats and skills are generated from the bio. Then you pick an arena and run the Games turn by turn (day, night, day...). Tributes you control get decisions to make ("Maks, Misha wants to team up", "Oleksii, you have no water, will you drink from the river?"). Bots decide for themselves.
 
 ## Requirements
 
@@ -12,6 +12,8 @@ A web-based Hunger Games simulator. You create tributes (with a photo, stats, sk
 ```bash
 cp .env.example .env   # optional, every value has a default
 ```
+
+To have Claude generate stats from bios (works in any language, including Ukrainian and Polish), set `ANTHROPIC_API_KEY` in `.env`. Without it, offline English keyword rules are used.
 
 ## 2. Run
 
@@ -77,7 +79,10 @@ hunger-games/
 
 ## How the simulation works
 
-- **Tribute** is a reusable character: stats 1–10 (strength, agility, intelligence, charisma, survival, stealth), free-form `skills` tags, height, photo. Height matters: ≥185 cm gives +1 strength (reach), ≥190 cm gives −1 stealth, ≤160 cm gives +1 stealth.
+- **Tribute** is a reusable character: name, bio, optional age (no limit), gender, height and photo. You never type stats: `app/profiling` turns the bio, age and height into six stats from 1 to 10 (strength, agility, intelligence, charisma, survival, stealth) and up to five skills from the fixed vocabulary in `engine/skills.py`. Each tribute also gets short notes explaining why. The profile is regenerated whenever the bio, age, height or gender change, or on `POST /api/tributes/{id}/regenerate`.
+  - **Keyword profiler** (default, offline): regex rules in `profiling/keywords.py`. English only. Handles simple negation ("can't swim"). Age adjusts stats (children are weak but sneaky, the elderly frail but wise). The same bio always gives the same result.
+  - **Claude profiler** (when `ANTHROPIC_API_KEY` is set): reads bios in any language and returns structured output through a forced tool call. If a call fails, it falls back to the keyword profiler, so creating a tribute never breaks.
+  - Height also matters in the engine: ≥185 cm gives +1 strength (reach), ≥190 cm gives −1 stealth, ≤160 cm gives +1 stealth.
 - **Participant** is a tribute's state inside one game: health, hunger, thirst, inventory, alliance, kills, placement. It is `controller: human | bot`.
 - **Arena specialities** drive the events: `water_availability`, `water_safety`, `food_availability`, `hazard_frequency`, `climate`, `hazards` and `features`. In Scorched Dunes most deaths are from dehydration. In Drowned City the canal water is usually poisoned.
 - **Turn loop** (`POST /api/games/{id}/advance`):
@@ -126,12 +131,14 @@ The `choices` table already stores every decision (human and bot): event, prompt
 
 | Method | Path | |
 |---|---|---|
-| GET/POST | `/api/tributes` | list / create |
+| GET/POST | `/api/tributes` | list / create: `{name, bio, age?, gender?, height_cm?}` |
+| POST | `/api/tributes/profile-preview` | stats a bio would produce, nothing saved |
+| POST | `/api/tributes/{id}/regenerate` | re-run profiling |
 | GET/PATCH/DELETE | `/api/tributes/{id}` | |
 | POST | `/api/tributes/{id}/photo` | multipart `file` (jpeg/png/webp/gif, max 5 MB) |
 | GET/POST | `/api/arenas` | |
 | GET | `/api/arenas/hazards` | known hazard keys |
-| GET/POST | `/api/games` | create: `{name, arena_id, seed?, tributes: [{tribute_id, controller}]}` |
+| GET/POST | `/api/games` | create: `{name, arena_id, seed?, tributes: [{tribute_id, controller}]}`, 2–12 tributes |
 | GET | `/api/games/{id}` | state + pending choices |
 | POST | `/api/games/{id}/advance` | run next phase |
 | POST | `/api/games/{id}/choices/{choice_id}` | `{option}` |
@@ -142,4 +149,6 @@ The `choices` table already stores every decision (human and bot): event, prompt
 
 - When a human tribute is the *target* of an alliance offer or encounter, the initiator decides. Only the initiator gets a prompt.
 - No auth yet: anyone with the URL can play any game.
+- Stats live on the tribute, so editing a bio while that tribute is in a running game changes them mid-game. Snapshot stats into `participants` when a game starts if that matters.
+- Tributes created before migration `0002` keep their hand-entered stats (shown as "manual") until you click Regenerate.
 - Photos live on a Docker volume (`uploads`). Move them to S3/MinIO before deploying anywhere real.

@@ -21,24 +21,17 @@
     <h2>Add tribute</h2>
     <form id="tribute-form">
       <label>Name <input name="name" required maxlength="100"></label>
-      <label>District <input name="district" type="number" min="1" max="12"></label>
-      <label>Age <input name="age" type="number" min="12" max="18"></label>
+      <label>Age <input name="age" type="number" min="0" max="150"></label>
       <label>Gender <input name="gender" maxlength="20"></label>
-      <label>Height (cm) <input name="height_cm" type="number" min="100" max="230"></label>
-      <fieldset>
-        <legend>Stats (1-10)</legend>
-        <label>Strength <input name="strength" type="number" min="1" max="10" value="5"></label>
-        <label>Agility <input name="agility" type="number" min="1" max="10" value="5"></label>
-        <label>Intelligence <input name="intelligence" type="number" min="1" max="10" value="5"></label>
-        <label>Charisma <input name="charisma" type="number" min="1" max="10" value="5"></label>
-        <label>Survival <input name="survival" type="number" min="1" max="10" value="5"></label>
-        <label>Stealth <input name="stealth" type="number" min="1" max="10" value="5"></label>
-      </fieldset>
-      <label>Skills (comma separated) <input name="skills" placeholder="archery, swimming, camouflage"></label>
-      <label>Bio <textarea name="bio" rows="2"></textarea></label>
+      <label>Height (cm) <input name="height_cm" type="number" min="40" max="260"></label>
+      <label>Bio <small>(stats and skills are generated from this)</small><br>
+        <textarea name="bio" rows="4" cols="70" required maxlength="4000"
+          placeholder="e.g. Grew up in a village, hunts with a bow, very quiet. Can't swim."></textarea></label>
       <label>Photo <input name="photo" type="file" accept="image/*"></label>
+      <button type="button" id="preview-btn">Preview stats</button>
       <button type="submit">Add tribute</button>
     </form>
+    <div id="preview"></div>
     <h2>All tributes</h2>
     <div id="tribute-list"></div>
   </section>
@@ -56,7 +49,8 @@
       <label>Name <input name="name" required value="The Games"></label>
       <label>Arena <select name="arena_id" id="arena-select" required></select></label>
       <label>Seed (optional) <input name="seed" type="number"></label>
-      <p>Pick tributes. Tick "you decide" for the ones whose choices you'll make; the rest are bots.</p>
+      <p>Pick 2–12 tributes. Tick "you decide" for the ones whose choices you'll make; the rest are bots.
+        <strong id="entry-count"></strong></p>
       <table id="entry-table"></table>
       <button type="submit">Start game</button>
     </form>

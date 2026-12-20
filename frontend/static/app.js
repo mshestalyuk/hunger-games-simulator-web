@@ -35,31 +35,46 @@ async function showTab(tab) {
 }
 
 // ---- tributes --------------------------------------------------------------
+const STATS = ["strength", "agility", "intelligence", "charisma", "survival", "stealth"];
+const statCells = (t) => STATS.map((s) => `<td>${t[s]}</td>`).join("");
+const notesList = (notes) => notes?.length ? `<ul class="notes">${notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : "";
+
 async function loadTributes() {
   const tributes = await api("/tributes");
-  $("#tribute-list").innerHTML = `<table><tr><th></th><th>Name</th><th>D</th><th>Age</th><th>Height</th>
-    <th>STR</th><th>AGI</th><th>INT</th><th>CHA</th><th>SUR</th><th>STE</th><th>Skills</th><th></th></tr>
+  $("#tribute-list").innerHTML = `<table><tr><th></th><th>Name</th><th>Age</th><th>Height</th><th>Bio</th>
+    <th>STR</th><th>AGI</th><th>INT</th><th>CHA</th><th>SUR</th><th>STE</th><th>Skills / why</th><th></th></tr>
     ${tributes.map((t) => `<tr>
       <td>${t.photo_url ? `<img class="thumb" src="${esc(t.photo_url)}">` : ""}</td>
-      <td>${esc(t.name)}</td><td>${esc(t.district)}</td><td>${esc(t.age)}</td><td>${esc(t.height_cm)}</td>
-      <td>${t.strength}</td><td>${t.agility}</td><td>${t.intelligence}</td><td>${t.charisma}</td><td>${t.survival}</td><td>${t.stealth}</td>
-      <td>${esc(t.skills.join(", "))}</td>
-      <td><button data-delete="${t.id}">Delete</button></td></tr>`).join("")}</table>`;
+      <td>${esc(t.name)}</td><td>${esc(t.age)}</td><td>${esc(t.height_cm)}</td><td>${esc(t.bio)}</td>
+      ${statCells(t)}
+      <td>${esc(t.skills.join(", "))} <small>(${esc(t.profile_source || "manual")})</small>${notesList(t.profile_notes)}</td>
+      <td><button data-regen="${t.id}">Regenerate</button> <button data-delete="${t.id}">Delete</button></td></tr>`).join("")}</table>`;
   document.querySelectorAll("[data-delete]").forEach((b) =>
     b.addEventListener("click", () => run(async () => { await api(`/tributes/${b.dataset.delete}`, { method: "DELETE" }); await loadTributes(); })));
+  document.querySelectorAll("[data-regen]").forEach((b) =>
+    b.addEventListener("click", () => run(async () => { await api(`/tributes/${b.dataset.regen}/regenerate`, { method: "POST" }); await loadTributes(); })));
 }
+
+function tributeBody(form) {
+  const body = { name: form.get("name"), bio: form.get("bio") };
+  if (form.get("gender")) body.gender = form.get("gender");
+  for (const k of ["age", "height_cm"]) if (form.get(k)) body[k] = Number(form.get(k));
+  return body;
+}
+
+$("#preview-btn").addEventListener("click", () => run(async () => {
+  const body = tributeBody(new FormData($("#tribute-form")));
+  if (!body.bio) throw new Error("Write a bio first");
+  const p = await postJson("/tributes/profile-preview", body);
+  $("#preview").innerHTML = `<table><tr>${STATS.map((s) => `<th>${s}</th>`).join("")}<th>skills</th></tr>
+    <tr>${statCells(p)}<td>${esc(p.skills.join(", "))}</td></tr></table>${notesList(p.profile_notes)}`;
+}));
 
 $("#tribute-form").addEventListener("submit", (e) => {
   e.preventDefault();
   run(async () => {
     const form = new FormData(e.target);
-    const body = {};
-    for (const [k, v] of form.entries()) {
-      if (k === "photo" || v === "") continue;
-      body[k] = ["name", "gender", "bio"].includes(k) ? v : k === "skills" ? null : Number(v);
-    }
-    body.skills = (form.get("skills") || "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
-    const tribute = await postJson("/tributes", body);
+    const tribute = await postJson("/tributes", tributeBody(form));
     const photo = form.get("photo");
     if (photo && photo.size) {
       const fd = new FormData();
@@ -67,6 +82,7 @@ $("#tribute-form").addEventListener("submit", (e) => {
       await api(`/tributes/${tribute.id}/photo`, { method: "POST", body: fd });
     }
     e.target.reset();
+    $("#preview").innerHTML = "";
     await loadTributes();
   });
 });
@@ -86,8 +102,18 @@ async function loadNewGame() {
   const [arenas, tributes] = await Promise.all([api("/arenas"), api("/tributes")]);
   $("#arena-select").innerHTML = arenas.map((a) => `<option value="${a.id}">${esc(a.name)}</option>`).join("");
   $("#entry-table").innerHTML = `<tr><th>Enter</th><th>Tribute</th><th>You decide</th></tr>` +
-    tributes.map((t) => `<tr><td><input type="checkbox" name="enter" value="${t.id}" checked></td>
-      <td>${esc(t.name)} (D${esc(t.district)})</td><td><input type="checkbox" name="human" value="${t.id}"></td></tr>`).join("");
+    tributes.map((t, i) => `<tr><td><input type="checkbox" name="enter" value="${t.id}" ${i < MAX_TRIBUTES ? "checked" : ""}></td>
+      <td>${esc(t.name)}</td><td><input type="checkbox" name="human" value="${t.id}"></td></tr>`).join("");
+  document.querySelectorAll("#entry-table input[name=enter]").forEach((c) => c.addEventListener("change", updateEntryCount));
+  updateEntryCount();
+}
+
+const MAX_TRIBUTES = 12;
+function updateEntryCount() {
+  const boxes = [...document.querySelectorAll("#entry-table input[name=enter]")];
+  const n = boxes.filter((c) => c.checked).length;
+  boxes.forEach((c) => (c.disabled = !c.checked && n >= MAX_TRIBUTES));  // can't pick a 13th
+  $("#entry-count").textContent = `${n}/${MAX_TRIBUTES} selected`;
 }
 
 $("#game-form").addEventListener("submit", (e) => {
