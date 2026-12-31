@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from sqlalchemy.orm import Session
 
 from app.engine.items import best_weapon, pretty, weapon_bonus
+from app.engine.skills import SKILLS
 from app.models import Arena, ChoiceStatus, Game, GameEvent, Participant
 
 
@@ -53,6 +54,7 @@ class TurnContext:
 
     def check(self, p: Participant, stat: str, difficulty: int, skills: tuple[str, ...] = (), bonus: int = 0) -> bool:
         """d20 + stat + 3 per matching skill + bonus >= difficulty."""
+        assert set(skills) <= SKILLS.keys(), f"Unknown skill tag in event: {set(skills) - SKILLS.keys()}"
         skill_bonus = 3 * sum(1 for s in skills if s in (p.tribute.skills or []))
         return self.rng.randint(1, 20) + self.stat(p, stat) + skill_bonus + bonus >= difficulty
 

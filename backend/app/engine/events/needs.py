@@ -43,14 +43,14 @@ class Thirst(ChoiceEvent):
             p.thirst = 0
             if ctx.rng.random() < ctx.arena.water_safety / 10:
                 return f"{name} drinks from the river. The water is clean."
-            if ctx.check(p, "survival", 14, ("survival", "medicine")):
+            if ctx.check(p, "survival", 14, ("medicine",)):
                 ctx.damage(p, 10, "Died from contaminated water")
                 return f"{name} drinks from the river and gets stomach cramps, but recovers."
             if ctx.damage(p, 40, "Poisoned by contaminated river water"):
                 return f"{name} drinks from the river. The water was poisoned."
             return f"{name} drinks from the river and gets violently sick."
         # search
-        if ctx.check(p, "survival", 18 - ctx.arena.water_availability, ("tracking", "survival")):
+        if ctx.check(p, "survival", 18 - ctx.arena.water_availability, ("tracking", "navigation")):
             p.thirst = max(0, p.thirst - 50)
             return f"{name} follows the moss and finds a clean spring."
         p.thirst = min(100, p.thirst + 10)
@@ -80,7 +80,7 @@ class Hunger(ChoiceEvent):
             p.hunger = max(0, p.hunger - 60)
             return f"{name} eats the food pack."
         if option == "eat_berries":
-            if ctx.check(p, "intelligence", 14, ("botany", "plants")):
+            if ctx.check(p, "intelligence", 14, ("botany",)):
                 p.hunger = max(0, p.hunger - 40)
                 return f"{name} picks only the safe berries and eats well."
             if ctx.rng.random() < 0.4:

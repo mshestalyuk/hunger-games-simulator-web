@@ -11,17 +11,19 @@ STATS = ("strength", "agility", "intelligence", "charisma", "survival", "stealth
 
 
 class Tribute(Base):
-    """A reusable character. The same tribute can take part in many games."""
+    """A reusable character. The same tribute can take part in many games.
+
+    Stats and skills are not entered by hand: they're generated from the bio
+    (plus age and height) by app.profiling whenever those change."""
 
     __tablename__ = "tributes"
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(100))
-    district: Mapped[int | None] = mapped_column(Integer)
     age: Mapped[int | None] = mapped_column(Integer)
     gender: Mapped[str | None] = mapped_column(String(20))
     height_cm: Mapped[int | None] = mapped_column(Integer)
-    bio: Mapped[str | None] = mapped_column(Text)
+    bio: Mapped[str] = mapped_column(Text)
     photo_path: Mapped[str | None] = mapped_column(String(255))
 
     strength: Mapped[int] = mapped_column(Integer, default=5)
@@ -34,6 +36,10 @@ class Tribute(Base):
     # Free-form skill tags, e.g. ["archery", "swimming", "camouflage"].
     # Events grant bonuses when a relevant tag is present (see engine/events).
     skills: Mapped[list[str]] = mapped_column(JSONType, default=list)
+
+    # How the stats were generated: "keywords" | "llm", plus short explanations for the UI
+    profile_source: Mapped[str | None] = mapped_column(String(20))
+    profile_notes: Mapped[list[str]] = mapped_column(JSONType, default=list)
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 

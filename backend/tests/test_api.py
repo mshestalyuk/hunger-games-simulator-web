@@ -20,14 +20,63 @@ def test_arenas_seeded(client):
     assert all(a["hazards"] for a in arenas)
 
 
-def test_tribute_crud_and_photo(client):
-    r = client.post("/api/tributes", json={"name": "Maks", "district": 7, "height_cm": 182,
-                                           "strength": 8, "skills": ["swimming", "climbing"]})
-    assert r.status_code == 201
-    tid = r.json()["id"]
+def test_tribute_stats_come_from_bio(client):
+    r = client.post("/api/tributes", json={"name": "Maks", "age": 35, "height_cm": 182,
+                                           "bio": "Former competitive swimmer and rock climber. Very strong."})
+    assert r.status_code == 201, r.text
+    t = r.json()
+    assert {"swimming", "climbing"} <= set(t["skills"])
+    assert t["strength"] > 5 and t["profile_source"] == "keywords" and t["profile_notes"]
+    assert "district" not in t
 
-    r = client.patch(f"/api/tributes/{tid}", json={"agility": 9})
-    assert r.json()["agility"] == 9 and r.json()["strength"] == 8
+    # changing the bio regenerates the profile
+    t = client.patch(f"/api/tributes/{t['id']}", json={"bio": "Shy librarian who reads books all day."}).json()
+    assert "swimming" not in t["skills"] and "camouflage" in t["skills"] and t["intelligence"] > 5
+
+    # renaming does not
+    before = {k: t[k] for k in ("strength", "agility", "skills")}
+    t = client.patch(f"/api/tributes/{t['id']}", json={"name": "Maksym"}).json()
+    assert {k: t[k] for k in before} == before
+
+    # stats can't be set by hand
+    t = client.patch(f"/api/tributes/{t['id']}", json={"strength": 10}).json()
+    assert t["strength"] == before["strength"]
+
+
+def test_no_age_limit_and_bio_required(client):
+    for age in (5, 40, 90):
+        assert client.post("/api/tributes", json={"name": "X", "age": age, "bio": "Just a person."}).status_code == 201
+    assert client.post("/api/tributes", json={"name": "No bio"}).status_code == 422
+
+
+def test_pre_migration_tribute_without_bio_is_readable(client, session_factory):
+    from app.models import Tribute
+
+    with session_factory() as s:  # what migration 0002 leaves behind for old rows
+        s.add(Tribute(name="Old", bio="", strength=7, agility=5, intelligence=5, charisma=5,
+                      survival=5, stealth=5, skills=[], profile_notes=[]))
+        s.commit()
+    [t] = client.get("/api/tributes").json()
+    assert t["profile_source"] is None and t["strength"] == 7
+
+
+def test_profile_preview_saves_nothing(client):
+    r = client.post("/api/tributes/profile-preview", json={"bio": "Expert archer and hunter.", "age": 17})
+    assert r.status_code == 200 and "archery" in r.json()["skills"]
+    assert client.get("/api/tributes").json() == []
+
+
+def test_game_max_12_tributes(client, make_tributes):
+    ids = make_tributes(13)
+    arena_id = client.get("/api/arenas").json()[0]["id"]
+    body = {"name": "Too many", "arena_id": arena_id, "tributes": [{"tribute_id": t} for t in ids]}
+    assert client.post("/api/games", json=body).status_code == 422
+    body["tributes"] = body["tributes"][:12]
+    assert client.post("/api/games", json=body).status_code == 201
+
+
+def test_tribute_photo(client):
+    tid = client.post("/api/tributes", json={"name": "Maks", "bio": "Swimmer."}).json()["id"]
 
     r = client.post(f"/api/tributes/{tid}/photo", files={"file": ("me.png", b"\x89PNG fake", "image/png")})
     assert r.status_code == 200

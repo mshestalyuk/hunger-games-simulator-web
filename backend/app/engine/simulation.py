@@ -20,6 +20,7 @@ from app.engine.policies import DecisionPolicy, get_policy
 from app.models import Arena, Choice, ChoiceStatus, Game, GameEvent, GameStatus, Participant, Tribute
 
 MAX_TURNS = 60  # safety net: the Gamemakers force an ending
+MAX_TRIBUTES = 12
 
 
 class GameError(Exception):
@@ -28,8 +29,8 @@ class GameError(Exception):
 
 def create_game(session: Session, *, name: str, arena: Arena,
                 entries: list[tuple[Tribute, str]], seed: int | None = None) -> Game:
-    if len(entries) < 2:
-        raise GameError("A game needs at least 2 tributes.")
+    if not 2 <= len(entries) <= MAX_TRIBUTES:
+        raise GameError(f"A game needs 2 to {MAX_TRIBUTES} tributes.")
     game = Game(name=name, arena=arena, turn=0, status=GameStatus.IN_PROGRESS,
                 seed=seed if seed is not None else random.randrange(2**31))
     for tribute, controller in entries:

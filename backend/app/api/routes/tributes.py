@@ -7,12 +7,14 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.db import get_session
-from app.models import Participant, Tribute
-from app.schemas.tribute import TributeCreate, TributeRead, TributeUpdate
+from app.models import STATS, Participant, Tribute
+from app.profiling import Profile, Profiler, ProfileInput, get_profiler
+from app.schemas.tribute import ProfilePreviewRequest, ProfileRead, TributeCreate, TributeRead, TributeUpdate
 
 router = APIRouter(prefix="/tributes", tags=["tributes"])
 
 ALLOWED_IMAGE_TYPES = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "image/gif": ".gif"}
+PROFILE_FIELDS = {"bio", "age", "height_cm", "gender"}  # changing any of these regenerates stats
 
 
 def _get_or_404(session: Session, tribute_id: int) -> Tribute:
@@ -22,14 +24,36 @@ def _get_or_404(session: Session, tribute_id: int) -> Tribute:
     return tribute
 
 
+def _apply_profile(tribute: Tribute, profile: Profile) -> None:
+    for stat in STATS:
+        setattr(tribute, stat, profile.stats[stat])
+    tribute.skills = profile.skills
+    tribute.profile_source = profile.source
+    tribute.profile_notes = profile.notes
+
+
+def _profile_for(tribute: Tribute, profiler: Profiler) -> Profile:
+    return profiler.analyze(ProfileInput(bio=tribute.bio, age=tribute.age,
+                                         height_cm=tribute.height_cm, gender=tribute.gender))
+
+
 @router.get("", response_model=list[TributeRead])
 def list_tributes(session: Session = Depends(get_session)):
-    return session.scalars(select(Tribute).order_by(Tribute.district, Tribute.name)).all()
+    return session.scalars(select(Tribute).order_by(Tribute.name)).all()
+
+
+@router.post("/profile-preview", response_model=ProfileRead)
+def preview_profile(data: ProfilePreviewRequest, profiler: Profiler = Depends(get_profiler)):
+    """See what stats a bio would produce, without saving anything."""
+    p = profiler.analyze(ProfileInput(**data.model_dump()))
+    return ProfileRead(**p.stats, skills=p.skills, profile_source=p.source, profile_notes=p.notes)
 
 
 @router.post("", response_model=TributeRead, status_code=status.HTTP_201_CREATED)
-def create_tribute(data: TributeCreate, session: Session = Depends(get_session)):
+def create_tribute(data: TributeCreate, session: Session = Depends(get_session),
+                   profiler: Profiler = Depends(get_profiler)):
     tribute = Tribute(**data.model_dump())
+    _apply_profile(tribute, _profile_for(tribute, profiler))
     session.add(tribute)
     session.commit()
     session.refresh(tribute)
@@ -42,10 +66,25 @@ def get_tribute(tribute_id: int, session: Session = Depends(get_session)):
 
 
 @router.patch("/{tribute_id}", response_model=TributeRead)
-def update_tribute(tribute_id: int, data: TributeUpdate, session: Session = Depends(get_session)):
+def update_tribute(tribute_id: int, data: TributeUpdate, session: Session = Depends(get_session),
+                   profiler: Profiler = Depends(get_profiler)):
     tribute = _get_or_404(session, tribute_id)
-    for field, value in data.model_dump(exclude_unset=True).items():
+    changes = data.model_dump(exclude_unset=True)
+    for field, value in changes.items():
         setattr(tribute, field, value)
+    if PROFILE_FIELDS & changes.keys():
+        _apply_profile(tribute, _profile_for(tribute, profiler))
+    session.commit()
+    session.refresh(tribute)
+    return tribute
+
+
+@router.post("/{tribute_id}/regenerate", response_model=TributeRead)
+def regenerate_profile(tribute_id: int, session: Session = Depends(get_session),
+                       profiler: Profiler = Depends(get_profiler)):
+    """Re-run profiling, e.g. after switching from keyword rules to Claude."""
+    tribute = _get_or_404(session, tribute_id)
+    _apply_profile(tribute, _profile_for(tribute, profiler))
     session.commit()
     session.refresh(tribute)
     return tribute
