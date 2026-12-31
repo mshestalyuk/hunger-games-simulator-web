@@ -16,6 +16,10 @@ class TributeCreate(TributeBase):
     pass
 
 
+class TributeBulkCreate(BaseModel):
+    tributes: list[TributeCreate] = Field(min_length=1, max_length=50)
+
+
 class TributeUpdate(BaseModel):
     """All fields optional for PATCH. Changing bio, age or height regenerates the stats."""
 

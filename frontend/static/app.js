@@ -19,7 +19,7 @@ async function api(path, options = {}) {
         : Array.isArray(body.detail) ? body.detail.map((d) => String(d.msg).replace(/^Value error, /, "")).join("; ")
         : JSON.stringify(body.detail);
     } catch {}
-    throw new Error(I18N.serverError(msg));
+    throw Object.assign(new Error(I18N.serverError(msg)), { status: res.status, raw: msg });
   }
   return res.status === 204 ? null : res.json();
 }
@@ -84,6 +84,7 @@ const skillList = (skills) => skills.map((s) => I18N.skill(s)).join(", ");
 async function loadTributes() {
   const [tributes, ai] = await Promise.all([api("/tributes"), loadAi()]);
   $("#bio-hint").textContent = ai.profiler === "keywords" ? t("trib.hint_keywords") : t("trib.hint_ai", { reader: reader(ai.profiler) });
+  $("#clear-tributes").hidden = !tributes.length;
   if (!tributes.length) { $("#tribute-list").innerHTML = `<p class="hint">${t("trib.none")}</p>`; return; }
   $("#tribute-list").innerHTML = `<table><tr><th></th><th>${t("th.name")}</th><th>${t("th.age")}</th><th>${t("th.height")}</th>
     <th>${t("th.bio")}</th>${STATS.map((s) => `<th title="${esc(I18N.stat(s))}">${I18N.statShort(s)}</th>`).join("")}
@@ -95,7 +96,18 @@ async function loadTributes() {
       <td>${esc(skillList(x.skills)) || t("trib.no_skills")} <span class="hint">${t("trib.read_by", { who: reader(x.profile_source) })}</span>${notesList(x.profile_notes)}</td>
       <td><button data-regen="${x.id}">${t("btn.regenerate")}</button> <button data-delete="${x.id}">${t("btn.delete")}</button></td></tr>`).join("")}</table>`;
   document.querySelectorAll("[data-delete]").forEach((b) =>
-    b.addEventListener("click", () => run(async () => { await api(`/tributes/${b.dataset.delete}`, { method: "DELETE" }); await loadTributes(); })));
+    b.addEventListener("click", () => run(async () => {
+      const id = b.dataset.delete;
+      try { await api(`/tributes/${id}`, { method: "DELETE" }); }
+      catch (e) {
+        if (e.status !== 409) throw e;
+        const games = Number(e.raw.match(/in (\d+) game/)?.[1] || 1);
+        const name = tributes.find((x) => String(x.id) === id)?.name;
+        if (!confirm(t("trib.confirm_one", { name, games: plural(games, "gamein") }))) return;
+        await api(`/tributes/${id}?with_games=true`, { method: "DELETE" });
+      }
+      await loadTributes();
+    })));
   document.querySelectorAll("[data-regen]").forEach((b) =>
     b.addEventListener("click", () => run(async () => { await api(`/tributes/${b.dataset.regen}/regenerate`, { method: "POST" }); await loadTributes(); })));
 }
@@ -131,6 +143,58 @@ $("#tribute-form").addEventListener("submit", (e) => {
     await loadTributes();
   });
 });
+
+// Several tributes at once: blocks separated by an empty line. First line "Name, 27, 165"
+// (numbers optional: 100+ is the height, anything smaller the age); the lines below are the bio.
+function parseBulk(text) {
+  return text.split(/\n\s*\n/).map((b) => b.trim()).filter(Boolean).map((block) => {
+    const [first, ...rest] = block.split("\n");
+    const parts = first.split(/[,;|]/).map((x) => x.trim()).filter(Boolean);
+    const tribute = { name: parts[0] || "", bio: rest.join(" ").replace(/\s+/g, " ").trim() };
+    for (const part of parts.slice(1)) {
+      const n = Number((part.match(/\d+/) || [])[0]);
+      if (!n) continue;
+      if (n >= 100 && n <= 260) tribute.height_cm = n;
+      else if (n < 100 && tribute.age == null) tribute.age = n;
+    }
+    return tribute;
+  });
+}
+
+function bulkProblems(list) {
+  const missing = list.find((x) => !x.bio);
+  return missing ? t("bulk.no_bio", { name: missing.name || "?" }) : "";
+}
+
+$("#bulk-form textarea").addEventListener("input", (e) => {
+  const list = parseBulk(e.target.value);
+  $("#bulk-preview").textContent = !list.length ? ""
+    : bulkProblems(list) || t("bulk.preview", { n: list.length, names: list.map((x) => x.name).join(", ") });
+});
+
+$("#bulk-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  run(async () => {
+    const list = parseBulk(new FormData(e.target).get("text"));
+    const problem = bulkProblems(list);
+    if (problem) throw new Error(problem);
+    const added = await postJson("/tributes/bulk", { tributes: list });
+    e.target.reset();
+    $("#bulk-preview").textContent = t("bulk.added", { n: added.length });
+    await loadTributes();
+  });
+});
+
+$("#clear-tributes").addEventListener("click", () => run(async () => {
+  const [tributes, games] = await Promise.all([api("/tributes"), api("/games")]);
+  if (!tributes.length) return;
+  const n = plural(tributes.length, "tribute");
+  const question = games.length ? t("trib.confirm_all_games", { n, games: games.length }) : t("trib.confirm_all", { n });
+  if (!confirm(question)) return;
+  await api(`/tributes?with_games=${games.length ? "true" : "false"}`, { method: "DELETE" });
+  currentGameId = null;
+  await loadTributes();
+}));
 
 // ---- arenas ----------------------------------------------------------------
 async function loadArenas() {
@@ -340,10 +404,15 @@ const recordText = (game, p) => { const r = record(game, p); return `${plural(r.
 
 async function loadGames() {
   const games = await api("/games");
+  if (currentGameId && !games.some((g) => g.id === currentGameId)) {  // deleted meanwhile
+    currentGameId = null; currentGame = null;
+    $("#game-view").hidden = true;
+  }
   $("#game-list").innerHTML = games.length ? `<ul>${games.map((g) =>
     `<li><a href="#" data-game="${g.id}" ${g.id === currentGameId ? 'aria-current="true"' : ""}>${esc(g.name)} #${g.id}</a>
       <span class="hint">${g.status === "finished" ? t("games.finished") : t("games.day", { n: g.day })}${g.mode === "party" ? t("games.party") : ""}</span></li>`).join("")}</ul>`
     : `<p class="hint">${t("games.none")}</p>`;
+  $("#clear-games").hidden = !games.length;
   document.querySelectorAll("[data-game]").forEach((a) =>
     a.addEventListener("click", (e) => { e.preventDefault(); currentGameId = Number(a.dataset.game); run(loadGames); }));
   if (currentGameId) await renderGame();
@@ -673,6 +742,21 @@ document.addEventListener("keydown", (e) => {
 });
 
 $("#advance-btn").addEventListener("click", advanceGame);
+$("#delete-game-btn").addEventListener("click", () => run(async () => {
+  if (!currentGame || !confirm(t("games.confirm_one", { name: currentGame.name }))) return;
+  await api(`/games/${currentGame.id}`, { method: "DELETE" });
+  currentGameId = null; currentGame = null;
+  $("#game-view").hidden = true;
+  await loadGames();
+}));
+$("#clear-games").addEventListener("click", () => run(async () => {
+  const games = await api("/games");
+  if (!games.length || !confirm(t("games.confirm_all", { n: games.length }))) return;
+  await api("/games", { method: "DELETE" });
+  currentGameId = null; currentGame = null;
+  $("#game-view").hidden = true;
+  await loadGames();
+}));
 $("#parade-btn").addEventListener("click", () => currentGame && openParade(currentGame));
 
 // ---- the parade of tributes ---------------------------------------------------

@@ -42,7 +42,19 @@
         </div>
       </form>
       <div id="preview"></div>
-      <h2 data-i18n="trib.list_title">The tributes</h2>
+      <details class="add-form">
+        <summary data-i18n="bulk.title">Add several at once</summary>
+        <form id="bulk-form" class="panel">
+          <p class="hint" data-i18n="bulk.hint"></p>
+          <textarea name="text" rows="9" required data-i18n-placeholder="bulk.placeholder"></textarea>
+          <p id="bulk-preview" class="hint"></p>
+          <div class="actions"><button type="submit" class="primary" data-i18n="bulk.add">Add them</button></div>
+        </form>
+      </details>
+      <div class="list-head">
+        <h2 data-i18n="trib.list_title">The tributes</h2>
+        <button type="button" id="clear-tributes" class="danger" data-i18n="trib.clear">Delete all tributes</button>
+      </div>
       <div id="tribute-list"></div>
     </section>
 
@@ -143,7 +155,10 @@
 
     <!-- Games -->
     <section id="games" hidden>
-      <h2 data-i18n="games.title">Games</h2>
+      <div class="list-head">
+        <h2 data-i18n="games.title">Games</h2>
+        <button type="button" id="clear-games" class="danger" data-i18n="games.clear">Delete all games</button>
+      </div>
       <div id="game-list"></div>
       <div id="game-view" hidden>
         <div id="sky" class="sky" data-i18n-aria="g.fallen_label"></div>
@@ -153,6 +168,7 @@
             <p id="game-status" class="status"></p>
           </div>
           <div class="advance">
+            <button id="delete-game-btn" type="button" class="danger" data-i18n="games.delete">Delete game</button>
             <button id="parade-btn" type="button" data-i18n="g.parade" hidden>Parade of tributes</button>
             <button id="advance-btn" class="primary"></button>
           </div>

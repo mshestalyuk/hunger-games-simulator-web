@@ -144,3 +144,53 @@ def test_tribute_in_game_cannot_be_deleted(client, make_tributes):
     ids = make_tributes(2)
     _new_game(client, ids)
     assert client.delete(f"/api/tributes/{ids[0]}").status_code == 409
+
+
+# ---- cleaning up ---------------------------------------------------------------------
+
+def _game(client, ids, mode="classic"):
+    arena_id = client.get("/api/arenas").json()[0]["id"]
+    body = {"name": "G", "arena_id": arena_id, "mode": mode, "players_are_adults": True,
+            "tributes": [{"tribute_id": t} for t in ids]}
+    g = client.post("/api/games", json=body).json()
+    client.post(f"/api/games/{g['id']}/advance")
+    return g["id"]
+
+
+def test_delete_tribute_with_its_games(client, make_tributes):
+    ids = make_tributes(3)
+    played = _game(client, ids[:2], mode="party")
+    other = _game(client, [ids[1], ids[2]])
+    r = client.delete(f"/api/tributes/{ids[0]}")
+    assert r.status_code == 409 and "1 game" in r.json()["detail"]
+    assert client.delete(f"/api/tributes/{ids[0]}?with_games=true").status_code == 204
+    assert client.get(f"/api/games/{played}").status_code == 404  # its game is gone, feed and drinks too
+    assert client.get(f"/api/games/{other}").status_code == 200  # games without it stay
+    assert len(client.get("/api/tributes").json()) == 2
+
+
+def test_clear_everything_and_bulk_add(client, make_tributes):
+    ids = make_tributes(4)
+    _game(client, ids, mode="party")
+    _game(client, ids[:2])
+    assert client.delete("/api/tributes").status_code == 409
+    assert client.delete("/api/tributes?with_games=true").json() == {"tributes": 4, "games": 2}
+    assert client.get("/api/tributes").json() == [] and client.get("/api/games").json() == []
+    assert len(client.get("/api/content/duel-games?lang=uk").json()) > 50  # content is untouched
+
+    r = client.post("/api/tributes/bulk", json={"tributes": [
+        {"name": "Оля", "age": 27, "height_cm": 165, "bio": "Тиха лучниця з Карпат."},
+        {"name": "Тарас", "bio": "Колишній боксер, сильний і запальний."}]})
+    assert r.status_code == 201 and [t["name"] for t in r.json()] == ["Оля", "Тарас"]
+    assert "archery" in r.json()[0]["skills"] and "fighting" in r.json()[1]["skills"]
+    bad = client.post("/api/tributes/bulk", json={"tributes": [{"name": "X", "bio": "ok"}, {"name": "", "bio": "no"}]})
+    assert bad.status_code == 422 and len(client.get("/api/tributes").json()) == 2  # all or nothing
+
+
+def test_delete_games(client, make_tributes):
+    ids = make_tributes(2)
+    a, b = _game(client, ids), _game(client, ids, mode="party")
+    assert client.delete(f"/api/games/{a}").status_code == 204
+    assert [g["id"] for g in client.get("/api/games").json()] == [b]
+    assert client.delete("/api/games").json() == {"games": 1}
+    assert client.delete(f"/api/tributes/{ids[0]}").status_code == 204  # no games left, plain delete works

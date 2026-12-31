@@ -24,6 +24,16 @@ def list_games(session: Session = Depends(get_session)):
     return session.scalars(select(Game).order_by(Game.id.desc())).all()
 
 
+@router.delete("", status_code=status.HTTP_200_OK)
+def delete_all_games(session: Session = Depends(get_session)):
+    """Delete every game with its feed, choices and drinks. Tributes and content stay."""
+    games = session.scalars(select(Game)).all()
+    for g in games:
+        session.delete(g)
+    session.commit()
+    return {"games": len(games)}
+
+
 @router.post("", response_model=GameDetail, status_code=status.HTTP_201_CREATED)
 def new_game(data: GameCreate, session: Session = Depends(get_session)):
     settings: dict = {"locale": data.locale}
@@ -56,6 +66,12 @@ def new_game(data: GameCreate, session: Session = Depends(get_session)):
 @router.get("/{game_id}", response_model=GameDetail)
 def get_game(game_id: int, session: Session = Depends(get_session)):
     return _get_or_404(session, game_id)
+
+
+@router.delete("/{game_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_game(game_id: int, session: Session = Depends(get_session)):
+    session.delete(_get_or_404(session, game_id))
+    session.commit()
 
 
 @router.get("/{game_id}/events", response_model=list[EventRead])

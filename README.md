@@ -137,6 +137,12 @@ Then add `Storm()` to `EVENTS` in `engine/events/__init__.py`. If bots should pl
 
 Add it to `app/seed/arenas.py` (it's seeded on the next start), or `POST /api/arenas`. Hazard keys must exist in `engine/hazards.py` (`GET /api/arenas/hazards` lists them).
 
+## Cleaning up and adding many tributes
+
+- **Tributes tab → "Add several at once"**: paste one tribute per block, blocks separated by an empty line. First line: the name, then age and height if you like (`Olya, 27, 165`); the lines below are the bio.
+- **Delete a tribute who already played**: the app asks, then deletes the tribute together with the games they were in. **"Delete all tributes"** clears everything, games included. Your duel content and arenas stay.
+- **Games tab**: "Delete game" in a game's header, "Delete all games" next to the list.
+
 ## Party mode: duels
 
 Create a game with mode **Party**, tick "all players are of legal drinking age", and mark anyone who isn't drinking as **sober** (their drinks are logged as non-alcoholic). Put the browser on the TV: the stage card is built to be read from the sofa.
@@ -218,11 +224,14 @@ The `choices` table already stores every decision (human and bot): event, prompt
 | GET/POST | `/api/tributes` | list / create: `{name, bio, age?, gender?, height_cm?}` |
 | POST | `/api/tributes/profile-preview` | stats a bio would produce, nothing saved |
 | POST | `/api/tributes/{id}/regenerate` | re-run profiling |
-| GET/PATCH/DELETE | `/api/tributes/{id}` | |
+| POST | `/api/tributes/bulk` | `{tributes: [...]}`, up to 50 at once, all or nothing |
+| DELETE | `/api/tributes?with_games=true` | delete every tribute (and, with the flag, every game) |
+| GET/PATCH/DELETE | `/api/tributes/{id}` | DELETE needs `?with_games=true` if the tribute played: their games go too |
 | POST | `/api/tributes/{id}/photo` | multipart `file` (jpeg/png/webp/gif, max 5 MB) |
 | GET/POST | `/api/arenas` | |
 | GET | `/api/arenas/hazards` | known hazard keys |
 | GET/POST | `/api/games` | create: `{name, arena_id, mode, seed?, tributes: [{tribute_id, controller, sober}]}`, 2–12 tributes. All games take `locale` (`en`/`uk`). Party mode also takes `players_are_adults` (required), `pace` (`short`/`normal`/`long`), `max_shots`, `max_sips` |
+| DELETE | `/api/games`, `/api/games/{id}` | delete all games / one game with its feed, choices and drinks; tributes and content stay |
 | GET | `/api/games/{id}` | state, pending choices, and for party games `stage` (what the screen shows) and `plan` (day, wins and losses) |
 | POST | `/api/games/{id}/advance` | classic: the next phase; party: the next step |
 | POST | `/api/games/{id}/choices/{choice_id}` | `{option}`. Party duels: `a` / `b` (the winner), `roll` (dice), `swap` (another game) |

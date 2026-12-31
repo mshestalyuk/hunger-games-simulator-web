@@ -15,6 +15,16 @@ const I18N = (() => {
       "trib.hint_keywords": "Keyword rules (English or Ukrainian) read this to set stats and skills. Strengths, weaknesses, quirks, everything counts. The bio is also read out in the parade.",
       "trib.add": "Add tribute", "trib.preview": "Preview stats", "trib.none": "No tributes yet. Write a bio above to add the first one.",
       "trib.bio_first": "Write a bio first",
+      "trib.clear": "Delete all tributes",
+      "trib.confirm_one": "{name} took part in {games}. Delete the tribute and those games?",
+      "trib.confirm_all": "Delete all {n}?", "trib.confirm_all_games": "Delete all {n}? All games ({games}) will be deleted too.",
+      "bulk.title": "Add several at once", "bulk.add": "Add them",
+      "bulk.hint": "One tribute per block, blocks separated by an empty line. First line: the name, then age and height if you like. The lines below it are the bio.",
+      "bulk.placeholder": "Olya, 27, 165\nA quiet archer from the Carpathians, reads tracks like a book.\n\nTaras, 35\nFormer boxer, strong and hot-tempered. Can't swim.",
+      "bulk.preview": "Ready to add {n}: {names}.", "bulk.no_bio": "{name} has no bio yet: add a line under the name.",
+      "bulk.added": "Added {n}.",
+      "games.clear": "Delete all games", "games.delete": "Delete game",
+      "games.confirm_one": "Delete the game \u201c{name}\u201d with its whole feed?", "games.confirm_all": "Delete all {n}? Tributes stay.",
       "th.name": "Name", "th.age": "Age", "th.height": "Height", "th.bio": "Bio", "th.skills_why": "Skills / why", "th.skills": "skills",
       "trib.no_skills": "no skills", "trib.read_by": "read by {who}", "btn.regenerate": "Regenerate", "btn.delete": "Delete",
       "reader.claude": "Claude", "reader.gemini": "Gemini", "reader.keywords": "keyword rules", "reader.hand": "hand",
@@ -116,6 +126,16 @@ const I18N = (() => {
       "trib.add": "Додати трибута", "trib.preview": "Переглянути характеристики",
       "trib.none": "Трибутів ще немає. Напишіть біографію вище, щоб додати першого.",
       "trib.bio_first": "Спершу напишіть біографію",
+      "trib.clear": "Видалити всіх трибутів",
+      "trib.confirm_one": "{name}: участь у {games}. Видалити трибута і пов'язані ігри?",
+      "trib.confirm_all": "Видалити всіх ({n})?", "trib.confirm_all_games": "Видалити всіх ({n})? Усі ігри ({games}) теж буде видалено.",
+      "bulk.title": "Додати кількох одразу", "bulk.add": "Додати",
+      "bulk.hint": "Один трибут — один блок, блоки розділяйте порожнім рядком. Перший рядок: ім'я, за бажанням вік і зріст. Рядки під ним — біографія.",
+      "bulk.placeholder": "Оля, 27, 165\nТиха лучниця з Карпат, читає сліди, як книжку.\n\nТарас, 35\nКолишній боксер, сильний і запальний. Не вміє плавати.",
+      "bulk.preview": "Готово до додавання ({n}): {names}.", "bulk.no_bio": "{name}: ще немає біографії, додайте рядок під іменем.",
+      "bulk.added": "Додано: {n}.",
+      "games.clear": "Видалити всі ігри", "games.delete": "Видалити гру",
+      "games.confirm_one": "Видалити гру «{name}» разом зі стрічкою?", "games.confirm_all": "Видалити всі ігри ({n})? Трибути залишаться.",
       "th.name": "Ім'я", "th.age": "Вік", "th.height": "Зріст", "th.bio": "Біографія", "th.skills_why": "Навички / чому",
       "th.skills": "навички",
       "trib.no_skills": "без навичок", "trib.read_by": "розібрано: {who}", "btn.regenerate": "Перерахувати", "btn.delete": "Видалити",
@@ -243,7 +263,7 @@ const I18N = (() => {
   const SERVER_UK = [
     [/^Party mode is a drinking game/, "Режим вечірки — це гра з алкоголем: підтвердіть, що всім гравцям уже можна пити."],
     [/^A game needs 2 to 12 tributes/, "У грі має бути від 2 до 12 трибутів."],
-    [/^Tribute has taken part in a game/, "Цей трибут уже брав участь у грі, його не можна видалити."],
+    [/^Tribute has taken part in/, "Цей трибут брав участь в іграх: видаліть його разом з ними."],
     [/^Built-in content can be switched off/, "Вбудований вміст можна вимкнути, але не видалити (після перезапуску він повернеться)."],
     [/^The game is over/, "Гру завершено."],
     [/still have to decide/, "Ще не всі трибути зробили вибір."],
@@ -263,10 +283,11 @@ const I18N = (() => {
 
   const UK_FORMS = {
     sip: ["ковток", "ковтки", "ковтків"], shot: ["шот", "шоти", "шотів"], kill: ["вбивство", "вбивства", "вбивств"],
+    tribute: ["трибута", "трибутів", "трибутів"], game: ["гра", "ігри", "ігор"], gamein: ["грі", "іграх", "іграх"],
     win: ["перемога", "перемоги", "перемог"], loss: ["поразка", "поразки", "поразок"], duel: ["дуель", "дуелі", "дуелей"],
     year: ["рік", "роки", "років"], cm: ["сантиметр", "сантиметри", "сантиметрів"],
   };
-  const EN_FORMS = { loss: ["loss", "losses"], year: ["year", "years"], cm: ["centimetre", "centimetres"] };
+  const EN_FORMS = { gamein: ["game", "games"], loss: ["loss", "losses"], year: ["year", "years"], cm: ["centimetre", "centimetres"] };
 
   function plural(n, unit) {
     if (lang === "uk") {

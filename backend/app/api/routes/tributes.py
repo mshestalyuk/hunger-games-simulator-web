@@ -7,9 +7,16 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.db import get_session
-from app.models import STATS, Participant, Tribute
+from app.models import STATS, Game, Participant, Tribute
 from app.profiling import Profile, Profiler, ProfileInput, get_profiler
-from app.schemas.tribute import ProfilePreviewRequest, ProfileRead, TributeCreate, TributeRead, TributeUpdate
+from app.schemas.tribute import (
+    ProfilePreviewRequest,
+    ProfileRead,
+    TributeBulkCreate,
+    TributeCreate,
+    TributeRead,
+    TributeUpdate,
+)
 
 router = APIRouter(prefix="/tributes", tags=["tributes"])
 
@@ -47,6 +54,45 @@ def preview_profile(data: ProfilePreviewRequest, profiler: Profiler = Depends(ge
     """See what stats a bio would produce, without saving anything."""
     p = profiler.analyze(ProfileInput(**data.model_dump()))
     return ProfileRead(**p.stats, skills=p.skills, profile_source=p.source, profile_notes=p.notes)
+
+
+@router.post("/bulk", response_model=list[TributeRead], status_code=status.HTTP_201_CREATED)
+def create_tributes(data: TributeBulkCreate, session: Session = Depends(get_session),
+                    profiler: Profiler = Depends(get_profiler)):
+    """Add several tributes at once (all or nothing)."""
+    tributes = []
+    for item in data.tributes:
+        tribute = Tribute(**item.model_dump())
+        _apply_profile(tribute, _profile_for(tribute, profiler))
+        session.add(tribute)
+        tributes.append(tribute)
+    session.commit()
+    for t in tributes:
+        session.refresh(t)
+    return tributes
+
+
+@router.delete("", status_code=status.HTTP_200_OK)
+def delete_all_tributes(with_games: bool = False, session: Session = Depends(get_session)):
+    """Delete every tribute. Tributes that took part in games need with_games=true, which deletes
+    all games too (history included). Returns what was deleted."""
+    if session.scalar(select(Participant.id).limit(1)) is not None and not with_games:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Some tributes have taken part in games: pass with_games=true to delete the games too")
+    games = session.scalars(select(Game)).all() if with_games else []
+    for g in games:
+        session.delete(g)
+    session.flush()
+    tributes = session.scalars(select(Tribute)).all()
+    for t in tributes:
+        _remove_photo(t)
+        session.delete(t)
+    session.commit()
+    return {"tributes": len(tributes), "games": len(games)}
+
+
+def _remove_photo(tribute: Tribute) -> None:
+    if tribute.photo_path:
+        (Path(get_settings().upload_dir) / tribute.photo_path).unlink(missing_ok=True)
 
 
 @router.post("", response_model=TributeRead, status_code=status.HTTP_201_CREATED)
@@ -91,11 +137,17 @@ def regenerate_profile(tribute_id: int, session: Session = Depends(get_session),
 
 
 @router.delete("/{tribute_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_tribute(tribute_id: int, session: Session = Depends(get_session)):
+def delete_tribute(tribute_id: int, with_games: bool = False, session: Session = Depends(get_session)):
+    """A tribute who took part in games can only be deleted together with those games (with_games=true)."""
     tribute = _get_or_404(session, tribute_id)
-    in_game = session.scalar(select(Participant.id).where(Participant.tribute_id == tribute_id).limit(1))
-    if in_game is not None:
-        raise HTTPException(status.HTTP_409_CONFLICT, "Tribute has taken part in a game and can't be deleted")
+    game_ids = set(session.scalars(select(Participant.game_id).where(Participant.tribute_id == tribute_id)))
+    if game_ids and not with_games:
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            f"Tribute has taken part in {len(game_ids)} game(s): pass with_games=true to delete them too")
+    for g in session.scalars(select(Game).where(Game.id.in_(game_ids))):
+        session.delete(g)
+    session.flush()
+    _remove_photo(tribute)
     session.delete(tribute)
     session.commit()
 
