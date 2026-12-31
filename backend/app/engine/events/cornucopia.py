@@ -1,6 +1,6 @@
 from app.engine.context import TurnContext
 from app.engine.events.base import ChoiceEvent, ChoiceSpec, Option
-from app.engine.items import SUPPLIES, WEAPONS, pretty
+from app.engine.items import SUPPLIES, WEAPONS
 from app.models import Participant
 
 
@@ -15,12 +15,11 @@ class Cornucopia(ChoiceEvent):
 
     def build(self, ctx: TurnContext, p: Participant) -> ChoiceSpec:
         return ChoiceSpec(
-            prompt=(f"The gong sounds. {ctx.n(p)}, the Cornucopia is piled with weapons and supplies, "
-                    "but the others are already sprinting toward it. What do you do?"),
+            prompt=ctx.t("corn.prompt", name=ctx.n(p)),
             options=[
-                Option("run", "Sprint into the Cornucopia for weapons"),
-                Option("grab_nearby", "Grab a backpack near your plate, then run"),
-                Option("flee", "Run straight for cover"),
+                Option("run", ctx.t("corn.run")),
+                Option("grab_nearby", ctx.t("corn.grab")),
+                Option("flee", ctx.t("corn.flee")),
             ],
         )
 
@@ -32,19 +31,19 @@ class Cornucopia(ChoiceEvent):
                 supply = ctx.rng.choice(SUPPLIES)
                 ctx.give(p, weapon)
                 ctx.give(p, supply)
-                return f"{name} reaches the Cornucopia first and escapes with a {pretty(weapon)} and a {pretty(supply)}."
-            if ctx.damage(p, ctx.rng.randint(30, 80), "Killed in the bloodbath at the Cornucopia"):
-                return f"{name} is caught in the bloodbath at the Cornucopia."
-            return f"{name} is wounded in the chaos and escapes empty-handed."
+                return ctx.t("corn.run_ok", name=name, weapon=ctx.item(weapon), supply=ctx.item(supply))
+            if ctx.damage(p, ctx.rng.randint(30, 80), ctx.t("corn.cause")):
+                return ctx.t("corn.run_dead", name=name)
+            return ctx.t("corn.run_hurt", name=name)
         if option == "grab_nearby":
             if ctx.check(p, "survival", 11):
                 supply = ctx.rng.choice(SUPPLIES)
                 ctx.give(p, supply)
-                return f"{name} snatches a backpack with a {pretty(supply)} inside and disappears into cover."
-            ctx.damage(p, 15, "Killed near the Cornucopia")
-            return f"{name} grabs at a backpack, takes a hit, and runs off with nothing."
+                return ctx.t("corn.grab_ok", name=name, supply=ctx.item(supply))
+            ctx.damage(p, 15, ctx.t("corn.grab_cause"))
+            return ctx.t("corn.grab_fail", name=name)
         # flee
         if ctx.check(p, "intelligence", 14, ("navigation",)):
             p.thirst = 0
-            return f"{name} runs from the Cornucopia and finds a quiet stream."
-        return f"{name} runs from the Cornucopia and hides."
+            return ctx.t("corn.flee_stream", name=name)
+        return ctx.t("corn.flee_hide", name=name)

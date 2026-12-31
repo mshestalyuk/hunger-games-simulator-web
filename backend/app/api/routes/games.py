@@ -3,7 +3,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db import get_session
-from app.director import Director, DirectorError, get_director
+from app.i18n import AI_LANGUAGE
+from app.director import PROVIDER_KEYS, PROVIDER_LABELS, Director, DirectorError, get_directors
 from app.engine import GameError, advance, create_game, resolve_choice
 from app.engine.party import advance_party, resolve_party_choice
 from app.models import Arena, Game, GameEvent, GameMode, Tribute
@@ -25,29 +26,37 @@ def list_games(session: Session = Depends(get_session)):
     return session.scalars(select(Game).order_by(Game.id.desc())).all()
 
 
-def _require_director(director: Director | None) -> Director:
+def _director(directors: dict[str, Director], provider: str) -> Director:
+    director = directors.get(provider)
     if director is None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST,
-                            "Party mode needs an AI Gamemaker: set ANTHROPIC_API_KEY and restart the backend")
+                            f"{PROVIDER_LABELS.get(provider, provider)} isn't set up as a Gamemaker: "
+                            f"set {PROVIDER_KEYS.get(provider, 'its API key')} and restart the backend")
     return director
 
 
 @router.post("", response_model=GameDetail, status_code=status.HTTP_201_CREATED)
 def new_game(data: GameCreate, session: Session = Depends(get_session),
-             director: Director | None = Depends(get_director)):
-    settings: dict = {}
+             directors: dict[str, Director] = Depends(get_directors)):
+    settings: dict = {"locale": data.locale}
     if data.mode == GameMode.PARTY:
-        _require_director(director)
+        if not directors:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "No Gamemaker is available")
+        provider = data.ai_provider or next(iter(directors))
+        _director(directors, provider)
         if not data.players_are_adults:
-            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
                                 "Party mode is a drinking game: confirm all players are of legal drinking age")
-        settings = data.model_dump(include={"language", "target_days", "max_shots", "max_sips"})
+        settings |= data.model_dump(include={"language", "target_days", "max_shots", "max_sips"})
+        if data.language == "English":  # default: AI writes in the game's language
+            settings["language"] = AI_LANGUAGE[data.locale]
+        settings["ai_provider"] = provider
     arena = session.get(Arena, data.arena_id)
     if arena is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Arena not found")
     ids = [e.tribute_id for e in data.tributes]
     if len(set(ids)) != len(ids):
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "A tribute can only enter once")
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "A tribute can only enter once")
     tributes = {t.id: t for t in session.scalars(select(Tribute).where(Tribute.id.in_(ids)))}
     missing = set(ids) - set(tributes)
     if missing:
@@ -57,7 +66,7 @@ def new_game(data: GameCreate, session: Session = Depends(get_session),
                            settings=settings, sober_tribute_ids={e.tribute_id for e in data.tributes if e.sober},
                            entries=[(tributes[e.tribute_id], e.controller) for e in data.tributes])
     except GameError as exc:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc))
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc))
     session.commit()
     return game
 
@@ -90,35 +99,35 @@ def get_drinks(game_id: int, session: Session = Depends(get_session)):
 
 @router.post("/{game_id}/advance", response_model=GameDetail)
 def advance_game(game_id: int, session: Session = Depends(get_session),
-                 director: Director | None = Depends(get_director)):
+                 directors: dict[str, Director] = Depends(get_directors)):
     game = _get_or_404(session, game_id)
     try:
         if game.mode == GameMode.PARTY:
-            advance_party(session, game, _require_director(director))
+            advance_party(session, game, _director(directors, game.ai_provider))
         else:
             advance(session, game)
     except GameError as exc:
         raise HTTPException(status.HTTP_409_CONFLICT, str(exc))
     except DirectorError as exc:
         session.rollback()  # nothing from the failed turn is kept; just try again
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"The Gamemaker failed, try again: {exc}")
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"The Gamemaker ({PROVIDER_LABELS.get(game.ai_provider)}) failed, try again: {exc}")
     session.commit()
     return game
 
 
 @router.post("/{game_id}/choices/{choice_id}", response_model=GameDetail)
 def answer_choice(game_id: int, choice_id: int, answer: ChoiceAnswer, session: Session = Depends(get_session),
-                  director: Director | None = Depends(get_director)):
+                  directors: dict[str, Director] = Depends(get_directors)):
     game = _get_or_404(session, game_id)
     try:
         if game.mode == GameMode.PARTY:
-            resolve_party_choice(session, game, choice_id, answer.option, _require_director(director))
+            resolve_party_choice(session, game, choice_id, answer.option, _director(directors, game.ai_provider))
         else:
             resolve_choice(session, game, choice_id, answer.option)
     except GameError as exc:
         raise HTTPException(status.HTTP_409_CONFLICT, str(exc))
     except DirectorError as exc:
         session.rollback()
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"The Gamemaker failed, try again: {exc}")
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"The Gamemaker ({PROVIDER_LABELS.get(game.ai_provider)}) failed, try again: {exc}")
     session.commit()
     return game

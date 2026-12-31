@@ -18,9 +18,12 @@ class GameCreate(BaseModel):
     tributes: list[GameEntry] = Field(min_length=2, max_length=MAX_TRIBUTES)
     seed: int | None = None
     mode: Literal["classic", "party"] = "classic"
+    locale: Literal["en", "uk"] = Field(default="en", description="Language of the game texts")
 
     # party mode only
     players_are_adults: bool = Field(default=False, description="Required for party mode")
+    ai_provider: Literal["claude", "gemini", "builtin"] | None = Field(
+        default=None, description="Party mode Gamemaker. Default: Claude or Gemini if a key is set, else built-in events")
     language: str = Field(default="English", max_length=40)
     target_days: int = Field(default=5, ge=2, le=15)
     max_shots: int = Field(default=3, ge=0, le=10, description="Per player; extra shots become sips")
@@ -91,6 +94,7 @@ class GameSummary(BaseModel):
     seed: int
     arena_id: int
     mode: str
+    locale: str
 
 
 class DrinkRead(BaseModel):
@@ -106,6 +110,8 @@ class DrinkRead(BaseModel):
 
 
 class GameDetail(GameSummary):
+    ai_provider: str
+    locale: str
     language: str
     target_days: int
     max_shots: int

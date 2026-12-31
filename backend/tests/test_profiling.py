@@ -54,7 +54,7 @@ def test_llm_profiler_normalizes_output():
         "notes": ["Плаває з дитинства"],
     })
     p = ClaudeProfiler(api_key="x", model="m", client=fake).analyze(ProfileInput(bio="Плавець", age=20))
-    assert p.source == "llm" and p.stats["strength"] == 10 and p.stats["intelligence"] == 1
+    assert p.source == "claude" and p.stats["strength"] == 10 and p.stats["intelligence"] == 1
     assert p.skills == ["swimming"]  # unknown skill dropped
     call = fake.calls[0]
     assert call["tool_choice"] == {"type": "tool", "name": "save_profile"}

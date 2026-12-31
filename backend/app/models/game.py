@@ -31,6 +31,8 @@ class Game(Base):
     mode: Mapped[str] = mapped_column(String(20), default=GameMode.CLASSIC, server_default=GameMode.CLASSIC)
 
     # Party mode settings
+    ai_provider: Mapped[str] = mapped_column(String(20), default="claude", server_default="claude")  # Gamemaker
+    locale: Mapped[str] = mapped_column(String(5), default="en", server_default="en")  # game texts: en | uk
     language: Mapped[str] = mapped_column(String(40), default="English", server_default="English")
     target_days: Mapped[int] = mapped_column(Integer, default=5, server_default="5")  # pacing hint for the AI
     max_shots: Mapped[int] = mapped_column(Integer, default=3, server_default="3")  # per player; extra shots become sips

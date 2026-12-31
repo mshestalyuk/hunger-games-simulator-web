@@ -25,7 +25,8 @@ def build_state(game: Game) -> dict:
             "water_availability": a.water_availability, "water_safety": a.water_safety,
             "food_availability": a.food_availability, "hazards": a.hazards, "features": a.features,
         },
-        "day": game.day, "phase": game.phase, "turn": game.turn,
+        "day": game.day, "phase": game.phase, "turn": game.turn, "target_days": game.target_days,
+        "locale": game.locale or "en",
         "drink_limits": {"max_shots_per_player": game.max_shots, "max_sips_per_player": game.max_sips},
         "tributes": [
             {

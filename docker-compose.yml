@@ -25,13 +25,17 @@ services:
       UPLOAD_DIR: /data/uploads
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-5}
       CORS_ORIGINS: '["http://localhost:${WEB_PORT:-8080}"]'
-      # Bio -> stats/skills. With an API key, Claude reads bios in any language;
-      # without one, offline keyword rules are used.
+      # Bio -> stats/skills: auto | claude | gemini | keywords.
+      # auto = Claude if its key is set, else Gemini, else offline keyword rules.
       PROFILER: ${PROFILER:-auto}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       PROFILER_MODEL: ${PROFILER_MODEL:-claude-haiku-5-5}
-      # Party mode Gamemaker (needs ANTHROPIC_API_KEY)
+      # Party mode Gamemaker when the game uses Claude
       DIRECTOR_MODEL: ${DIRECTOR_MODEL:-claude-sonnet-5-5}
+      # Gemini: Gamemaker and/or bio profiling
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-4-hydrogen}
+      GEMINI_THINKING: ${GEMINI_THINKING:-low}
     volumes:
       - uploads:/data/uploads
     ports:

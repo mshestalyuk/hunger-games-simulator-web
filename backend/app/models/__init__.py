@@ -1,4 +1,5 @@
 from app.models.arena import Arena
+from app.models.content import EventTemplate, PartyTask
 from app.models.game import (
     Choice,
     ChoiceStatus,
@@ -16,11 +17,13 @@ __all__ = [
     "Choice",
     "ChoiceStatus",
     "Drink",
+    "EventTemplate",
     "Game",
     "GameEvent",
     "GameMode",
     "GameStatus",
     "Participant",
+    "PartyTask",
     "STATS",
     "Tribute",
 ]

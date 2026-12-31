@@ -37,7 +37,7 @@ class Tribute(Base):
     # Events grant bonuses when a relevant tag is present (see engine/events).
     skills: Mapped[list[str]] = mapped_column(JSONType, default=list)
 
-    # How the stats were generated: "keywords" | "llm", plus short explanations for the UI
+    # How the stats were generated: "keywords" | "claude" | "gemini" ("llm" = Claude, older rows), plus short explanations for the UI
     profile_source: Mapped[str | None] = mapped_column(String(20))
     profile_notes: Mapped[list[str]] = mapped_column(JSONType, default=list)
 

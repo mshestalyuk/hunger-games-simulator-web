@@ -13,6 +13,7 @@ from dataclasses import asdict
 
 from sqlalchemy.orm import Session
 
+from app import i18n
 from app.engine.context import TurnContext
 from app.engine.events import CHOICE_EVENTS, EVENTS, AutoEvent, ChoiceEvent
 from app.engine.hazards import HAZARDS
@@ -42,8 +43,10 @@ def create_game(session: Session, *, name: str, arena: Arena, entries: list[tupl
                                              alive=True, health=100, hunger=0, thirst=0, kills=0,
                                              sober=tribute.id in sober_tribute_ids))
     session.add(game)
+    loc = game.locale or "en"
     session.add(GameEvent(game=game, turn=0, kind="system", participant_ids=[],
-                          text=f"The Games begin in {arena.name}. {len(entries)} tributes rise into the arena."))
+                          text=i18n.t(loc, "games_begin", arena=i18n.arena_name(loc, arena.name),
+                                      count=i18n.plural(loc, len(entries), "tribute"))))
     session.flush()
     return game
 
@@ -57,7 +60,7 @@ def advance(session: Session, game: Game, policy: DecisionPolicy | None = None) 
 
     game.turn += 1
     ctx = TurnContext(session, game, random.Random(f"{game.seed}:{game.turn}"))
-    ctx.log(f"--- {game.phase.title()} {game.day} ---", "system")
+    ctx.log(phase_header(ctx), "system")
 
     if game.turn > 1:
         _apply_needs(ctx)
@@ -74,6 +77,10 @@ def advance(session: Session, game: Game, policy: DecisionPolicy | None = None) 
     _update_status(ctx)
     session.flush()
     return [e for e in game.events if e.turn == game.turn]
+
+
+def phase_header(ctx: TurnContext) -> str:
+    return ctx.t("phase_header", phase=ctx.t(f"phase.{ctx.game.phase}"), day=ctx.game.day)
 
 
 def resolve_choice(session: Session, game: Game, choice_id: int, option: str) -> Choice:
@@ -137,9 +144,9 @@ def _apply_needs(ctx: TurnContext) -> None:
         p.thirst = min(100, p.thirst + thirst_rate)
         p.hunger = min(100, p.hunger + hunger_rate)
         if p.thirst >= 100:
-            ctx.damage(p, 20, "Died of dehydration")
+            ctx.damage(p, 20, ctx.t("cause_dehydration"))
         if p.alive and p.hunger >= 100:
-            ctx.damage(p, 15, "Starved to death")
+            ctx.damage(p, 15, ctx.t("cause_starved"))
 
 
 def _maybe_hazard(ctx: TurnContext) -> None:
@@ -151,22 +158,24 @@ def _maybe_hazard(ctx: TurnContext) -> None:
     alive = ctx.alive()
     if hazard is None or not alive:
         return
-    ctx.log(hazard.announce, "hazard")
+    announce, name, cause = hazard.announce, key.replace("_", " "), hazard.death_cause
+    if ctx.locale == "uk" and key in i18n.HAZARDS_UK:
+        announce, name, cause = i18n.HAZARDS_UK[key]
+    ctx.log(announce, "hazard")
     for p in ctx.rng.sample(alive, k=max(1, len(alive) // 3)):
-        name = key.replace("_", " ")
         if ctx.check(p, hazard.stat, hazard.difficulty, hazard.skills):
-            ctx.log(f"{ctx.n(p)} escapes the {name}.", "hazard", p)
-        elif not ctx.damage(p, ctx.rng.randint(*hazard.damage), hazard.death_cause):
-            ctx.log(f"{ctx.n(p)} is badly hurt by the {name}.", "hazard", p)
+            ctx.log(ctx.t("hazard_escape", name=ctx.n(p), hazard=name), "hazard", p)
+        elif not ctx.damage(p, ctx.rng.randint(*hazard.damage), cause):
+            ctx.log(ctx.t("hazard_hurt", name=ctx.n(p), hazard=name), "hazard", p)
 
 
 def _force_finale(ctx: TurnContext) -> None:
     alive = sorted(ctx.alive(), key=lambda p: p.health, reverse=True)
     if len(alive) <= 1:
         return
-    ctx.log("The Gamemakers have grown impatient. The arena closes in.", "hazard")
+    ctx.log(ctx.t("finale"), "hazard")
     for p in alive[1:]:
-        ctx.kill(p, "Taken by the Gamemakers' finale")
+        ctx.kill(p, ctx.t("finale_cause"))
 
 
 def _update_status(ctx: TurnContext) -> None:
@@ -181,6 +190,6 @@ def _update_status(ctx: TurnContext) -> None:
     game.status = GameStatus.FINISHED
     if alive:
         alive[0].placement = 1
-        ctx.log(f"{ctx.n(alive[0])} is the victor of the Games!", "victory", alive[0])
+        ctx.log(ctx.t("victory", name=ctx.n(alive[0])), "victory", alive[0])
     else:
-        ctx.log("No one survived. The Capitol is not amused.", "victory")
+        ctx.log(ctx.t("no_victor"), "victory")

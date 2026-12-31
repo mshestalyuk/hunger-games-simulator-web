@@ -17,7 +17,7 @@ class ProfileInput:
 class Profile:
     stats: dict[str, int]
     skills: list[str]
-    source: str  # "keywords" | "llm"
+    source: str  # "keywords" | "claude" | "gemini"
     notes: list[str] = field(default_factory=list)  # short "why" lines shown in the UI
 
     def normalized(self) -> "Profile":

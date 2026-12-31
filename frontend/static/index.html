@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="uk">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -8,13 +8,15 @@
 </head>
 <body>
   <header class="masthead">
-    <h1 class="wordmark">Hunger Games Simulator</h1>
+    <h1 class="wordmark" data-i18n="title">Hunger Games Simulator</h1>
     <nav aria-label="Sections">
-      <button data-tab="tributes">Tributes</button>
-      <button data-tab="arenas">Arenas</button>
-      <button data-tab="new-game">New game</button>
-      <button data-tab="games">Games</button>
+      <button data-tab="tributes" data-i18n="nav.tributes">Tributes</button>
+      <button data-tab="arenas" data-i18n="nav.arenas">Arenas</button>
+      <button data-tab="events" data-i18n="nav.events">Events</button>
+      <button data-tab="new-game" data-i18n="nav.new_game">New game</button>
+      <button data-tab="games" data-i18n="nav.games">Games</button>
     </nav>
+    <button id="lang-btn" class="sound" type="button" data-i18n="lang.switch" data-i18n-title="lang.switch_title">EN</button>
     <button id="sound-btn" class="sound" type="button" aria-pressed="true">Sound on</button>
   </header>
 
@@ -23,86 +25,118 @@
 
     <!-- Tributes -->
     <section id="tributes">
-      <h2>Reap a tribute</h2>
+      <h2 data-i18n="trib.add_title">Reap a tribute</h2>
       <form id="tribute-form" class="panel form-grid">
-        <label>Name <input name="name" required maxlength="100"></label>
-        <label>Age <input name="age" type="number" min="0" max="150"></label>
-        <label>Gender <input name="gender" maxlength="20"></label>
-        <label>Height (cm) <input name="height_cm" type="number" min="40" max="260"></label>
-        <label class="wide">Bio
-          <span class="hint">Stats and skills are read from this. Strengths, weaknesses, quirks, everything counts.</span>
-          <textarea name="bio" rows="4" required maxlength="4000"
-            placeholder="Grew up in a village, hunts with a bow, very quiet. Can't swim."></textarea></label>
-        <label class="wide">Photo <input name="photo" type="file" accept="image/*"></label>
+        <label><span data-i18n="f.name">Name</span> <input name="name" required maxlength="100"></label>
+        <label><span data-i18n="f.age">Age</span> <input name="age" type="number" min="0" max="150"></label>
+        <label><span data-i18n="f.gender">Gender</span> <input name="gender" maxlength="20"></label>
+        <label><span data-i18n="f.height">Height (cm)</span> <input name="height_cm" type="number" min="40" max="260"></label>
+        <label class="wide"><span data-i18n="f.bio">Bio</span>
+          <span class="hint" id="bio-hint"></span>
+          <textarea name="bio" rows="4" required maxlength="4000" data-i18n-placeholder="f.bio_placeholder"></textarea></label>
+        <label class="wide"><span data-i18n="f.photo">Photo</span> <input name="photo" type="file" accept="image/*"></label>
         <div class="wide actions">
-          <button type="submit" class="primary">Add tribute</button>
-          <button type="button" id="preview-btn">Preview stats</button>
+          <button type="submit" class="primary" data-i18n="trib.add">Add tribute</button>
+          <button type="button" id="preview-btn" data-i18n="trib.preview">Preview stats</button>
         </div>
       </form>
       <div id="preview"></div>
-      <h2>The tributes</h2>
+      <h2 data-i18n="trib.list_title">The tributes</h2>
       <div id="tribute-list"></div>
     </section>
 
     <!-- Arenas -->
     <section id="arenas" hidden>
-      <h2>Arenas</h2>
+      <h2 data-i18n="arenas.title">Arenas</h2>
       <div id="arena-list"></div>
+    </section>
+
+    <!-- Events -->
+    <section id="events" hidden>
+      <h2 data-i18n="ev.tasks_title">Challenges, dares and toasts</h2>
+      <p class="hint" data-i18n="ev.tasks_hint"></p>
+      <label class="content-lang"><span data-i18n="ev.content_lang">Content language</span>
+        <select id="content-lang">
+          <option value="uk">Українська</option>
+          <option value="en">English</option>
+        </select></label>
+      <form id="task-form" class="panel form-grid">
+        <label><span data-i18n="ev.kind">Kind</span>
+          <select name="kind">
+            <option value="dare" data-i18n="kind.dare">Dare</option>
+            <option value="challenge" data-i18n="kind.challenge">Challenge</option>
+            <option value="toast" data-i18n="kind.toast">Toast (everyone drinks)</option>
+          </select></label>
+        <label class="wide"><span data-i18n="ev.text">Text</span>
+          <input name="text" required minlength="3" maxlength="400" data-i18n-placeholder="ev.text_placeholder"></label>
+        <label class="check"><input type="checkbox" name="needs_opponent"> <span data-i18n="ev.vs_label">Against another player (challenges)</span></label>
+        <label><span data-i18n="ev.sips_label">Sips (toasts)</span> <input name="sips" type="number" min="1" max="5" value="1"></label>
+        <div class="wide actions"><button type="submit" class="primary" data-i18n="ev.add">Add</button></div>
+      </form>
+      <div id="task-list"></div>
+      <h2 data-i18n="ev.events_title">Events</h2>
+      <p class="hint" data-i18n="ev.events_hint"></p>
+      <div id="event-list"></div>
     </section>
 
     <!-- New game -->
     <section id="new-game" hidden>
-      <h2>Start the Games</h2>
+      <h2 data-i18n="ng.title">Start the Games</h2>
       <form id="game-form" class="panel form-grid">
-        <label>Name <input name="name" required value="The Games"></label>
-        <label>Arena <select name="arena_id" id="arena-select" required></select></label>
-        <label class="wide">Mode
+        <label><span data-i18n="f.name">Name</span> <input name="name" id="game-name" required></label>
+        <label><span data-i18n="ng.arena">Arena</span> <select name="arena_id" id="arena-select" required></select></label>
+        <label><span data-i18n="ng.locale">Game language</span>
+          <select name="locale" id="locale-select">
+            <option value="uk">Українська</option>
+            <option value="en">English</option>
+          </select></label>
+        <label class="wide"><span data-i18n="ng.mode">Mode</span>
           <select name="mode" id="mode-select">
-            <option value="classic">Classic: built-in events, works offline</option>
-            <option value="party">Party: AI Gamemaker drinking game (needs an API key)</option>
+            <option value="classic" data-i18n="ng.mode_classic">Classic</option>
+            <option value="party" data-i18n="ng.mode_party">Party</option>
           </select></label>
         <fieldset id="party-settings" class="wide form-grid" hidden>
-          <legend>Party rules</legend>
-          <label>Story language <input name="language" value="English" maxlength="40"></label>
-          <label>Planned length (days) <input name="target_days" type="number" min="2" max="15" value="5"></label>
-          <label>Max shots per player <input name="max_shots" type="number" min="0" max="10" value="3"></label>
-          <label>Max sips per player, then water <input name="max_sips" type="number" min="0" max="100" value="30"></label>
-          <label class="wide check"><input type="checkbox" name="players_are_adults"> All players are of legal drinking age</label>
+          <legend data-i18n="ng.party_rules">Party rules</legend>
+          <label><span data-i18n="ng.gamemaker">Gamemaker</span> <select name="ai_provider" id="provider-select"></select></label>
+          <label><span data-i18n="ng.target_days">Planned length (days)</span> <input name="target_days" type="number" min="2" max="15" value="5"></label>
+          <label><span data-i18n="ng.max_shots">Max shots per player</span> <input name="max_shots" type="number" min="0" max="10" value="3"></label>
+          <label><span data-i18n="ng.max_sips">Max sips per player, then water</span> <input name="max_sips" type="number" min="0" max="100" value="30"></label>
+          <label class="wide check"><input type="checkbox" name="players_are_adults"> <span data-i18n="ng.adults">All players are of legal drinking age</span></label>
         </fieldset>
-        <label id="seed-label">Seed (optional) <input name="seed" type="number"></label>
+        <label id="seed-label"><span data-i18n="ng.seed">Seed (optional)</span> <input name="seed" type="number"></label>
         <div class="wide">
           <p id="entry-help" class="hint"></p>
           <p id="entry-count" class="count"></p>
           <table id="entry-table"></table>
         </div>
-        <div class="wide actions"><button type="submit" class="primary">Start the Games</button></div>
+        <div class="wide actions"><button type="submit" class="primary" data-i18n="ng.start">Start the Games</button></div>
       </form>
     </section>
 
     <!-- Games -->
     <section id="games" hidden>
-      <h2>Games</h2>
+      <h2 data-i18n="games.title">Games</h2>
       <div id="game-list"></div>
       <div id="game-view" hidden>
-        <div id="sky" class="sky" aria-label="The fallen"></div>
+        <div id="sky" class="sky" data-i18n-aria="g.fallen_label"></div>
         <div class="game-head">
           <div>
             <h2 id="game-title"></h2>
             <p id="game-status" class="status"></p>
           </div>
           <div class="advance">
-            <button id="advance-btn" class="primary">Advance to the next phase</button>
-            <p id="busy" class="busy" hidden>The Gamemaker is deciding…</p>
+            <button id="advance-btn" class="primary"></button>
+            <p id="busy" class="busy" hidden></p>
           </div>
         </div>
         <div class="game-grid">
           <div id="choices" aria-live="polite"></div>
           <aside>
-            <h3>Tributes</h3>
+            <h3 data-i18n="g.tributes">Tributes</h3>
             <div id="roster"></div>
           </aside>
         </div>
-        <h3>Arena feed</h3>
+        <h3 data-i18n="g.feed">Arena feed</h3>
         <ol id="log" class="feed"></ol>
       </div>
     </section>
@@ -116,6 +150,7 @@
     </div>
   </div>
 
+  <script src="i18n.js"></script>
   <script src="sound.js"></script>
   <script src="app.js"></script>
 </body>

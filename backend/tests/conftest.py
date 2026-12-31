@@ -11,7 +11,7 @@ from sqlalchemy.pool import StaticPool
 
 from app.db import Base, get_session
 from app.main import app
-from app.seed.__main__ import seed_arenas
+from app.seed.__main__ import seed_arenas, seed_content
 
 BIOS = [
     "Grew up hunting deer with a bow in the forest. Quiet and patient.",
@@ -35,6 +35,7 @@ def session_factory():
     factory = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
     with factory() as s:
         seed_arenas(s)
+        seed_content(s)
     yield factory
     Base.metadata.drop_all(engine)
     engine.dispose()

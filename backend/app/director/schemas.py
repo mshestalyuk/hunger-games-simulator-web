@@ -49,6 +49,7 @@ class EventOut(BaseModel):
     involves: list[int] = []
     prompt: str = Field(max_length=1200)
     options: list[OptionOut]
+    meta: dict = {}  # built-in Gamemaker: which template and who/what it bound; passed back on resolve
 
 
 class TurnPlan(BaseModel):

@@ -3,7 +3,7 @@
 A web-based Hunger Games simulator. You create up to 12 tributes by writing a short bio (plus optional photo, age and height). Their stats and skills are generated from the bio. Then you pick an arena and run the Games turn by turn (day, night, day...). There are two modes:
 
 - **Classic**: built-in events, works offline. Tributes you control get decisions to make ("Maks, Misha wants to team up"); bots decide for themselves.
-- **Party**: a drinking game for adults. Claude is the Gamemaker: it writes every event from the players' bios and decides every outcome. Each tribute is a real person in the room. Deaths and injuries can be escaped by drinking more, winning a real-world challenge, or doing a dare.
+- **Party**: a drinking game for adults. Each tribute is a real person in the room. Deaths and injuries can be escaped by drinking more, winning a real-world challenge, or doing a dare. The Gamemaker is either the **built-in event database** (free, offline, no API key) or an AI (Claude or Gemini) that writes every event from the players' bios.
 
 ## Requirements
 
@@ -16,10 +16,15 @@ A web-based Hunger Games simulator. You create up to 12 tributes by writing a sh
 cp .env.example .env   # optional, every value has a default
 ```
 
-Set `ANTHROPIC_API_KEY` in `.env` (create one at console.anthropic.com; API usage is billed separately from a claude.ai subscription) to:
+Everything works without any API key: bios are read by offline English keyword rules, and party mode uses the built-in event database. Optionally, add an AI key to `.env` to read bios in any language (including Ukrainian and Polish) and to let an AI be the Gamemaker. You can set either key or both:
 
-- generate stats from bios with Claude (any language, including Ukrainian and Polish) instead of offline English keyword rules
-- enable **party mode** (the AI Gamemaker)
+| Provider | `.env` | Get a key | Default model |
+|---|---|---|---|
+| Claude | `ANTHROPIC_API_KEY` | platform.claude.com (billed separately from a claude.ai subscription) | `claude-sonnet-5-5` Gamemaker, `claude-haiku-5-5` bios |
+| Gemini | `GEMINI_API_KEY` | aistudio.google.com/apikey (free tier available; on the free tier Google may use the content to improve its products) | `gemini-4-hydrogen` (`GEMINI_MODEL`) |
+
+- **Gamemaker:** chosen per game on the New game page: built-in events (always available), or an AI with a key.
+- **Bio reader:** `PROFILER=auto` (Claude, else Gemini, else keyword rules), or force `claude`, `gemini` or `keywords`.
 
 ## 2. Run
 
@@ -68,11 +73,11 @@ hunger-games/
 │   ├── alembic/                # migrations
 │   ├── app/
 │   │   ├── main.py             # FastAPI app, /api routers, /uploads static
-│   │   ├── models/             # Tribute, Arena, Game, Participant, GameEvent, Choice, Drink
+│   │   ├── models/             # Tribute, Arena, Game, Participant, GameEvent, Choice, Drink, EventTemplate, PartyTask
 │   │   ├── schemas/            # Pydantic request/response models
 │   │   ├── api/routes/         # tributes, arenas, games
-│   │   ├── director/           # party mode AI Gamemaker: prompts, output schemas, Claude client
-│   │   ├── profiling/          # bio -> stats + skills (keyword rules or Claude)
+│   │   ├── director/           # party mode Gamemakers: built-in (event DB), Claude, Gemini; prompts and schemas
+│   │   ├── profiling/          # bio -> stats + skills (keyword rules, Claude or Gemini)
 │   │   ├── engine/             # the simulation (no HTTP inside, easy to test / reuse)
 │   │   │   ├── simulation.py   # classic game loop: advance(), resolve_choice()
 │   │   │   ├── party.py        # party mode loop: AI events, fates, escapes, drink tab
@@ -81,7 +86,7 @@ hunger-games/
 │   │   │   ├── hazards.py      # arena-wide disasters
 │   │   │   ├── items.py        # weapons and supplies
 │   │   │   └── policies.py     # how bots decide (ML hook)
-│   │   └── seed/arenas.py      # arena "database"
+│   │   └── seed/               # arenas.py and events.py (built-in events, challenges, dares, toasts)
 │   └── tests/
 └── frontend/static/            # plain HTML/CSS/JS behind nginx, no build step
     ├── app.js                  # UI logic
@@ -138,7 +143,7 @@ Add it to `app/seed/arenas.py` (it's seeded on the next start), or `POST /api/ar
 Create a game with mode **Party**, tick "all players are of legal drinking age", and mark anyone who isn't drinking as **sober** (their drinks are logged as non-alcoholic).
 
 **Each phase**
-1. The Gamemaker (Claude, `DIRECTOR_MODEL`, default `claude-sonnet-5-5`) reads the whole game: bios, stats, skills, items, health, alliances, drinks so far and the recent log. It writes **one event per living player** with 2–4 options, and may add a phase-wide rule ("everyone in an alliance drinks a sip").
+1. The Gamemaker (built-in events, Claude or Gemini, chosen when you create the game) reads the whole game: bios, stats, skills, items, health, alliances, drinks so far and the recent log. It writes **one event per living player** with 2–4 options, and may add a phase-wide rule ("everyone in an alliance drinks a sip").
 2. A player taps an option. The Gamemaker decides what happens:
    - **effects**: small changes applied right away (health −30..+50, hunger, thirst, items, alliances). Effects can never kill.
    - **drinks**: sips (0–5) and/or shots (0–2), for the chooser, someone else or everyone.
@@ -158,6 +163,37 @@ Create a game with mode **Party**, tick "all players are of legal drinking age",
 **Safety net for bad AI output**: everything Claude returns is parsed and clamped (`director/schemas.py`) and checked against the real game state. Unknown or dead players are ignored, a player missing from the plan just "lies low", invalid output is retried once, and if the API fails the turn is rolled back (HTTP 502) so you can simply press the button again.
 
 Party mode is not replayable (no seed), and each phase costs one Claude call plus one per answered event.
+
+## Languages: Ukrainian and English
+
+- **Interface:** Ukrainian by default; the EN/УКР button in the header switches it, and each browser remembers its choice. All interface texts live in `frontend/static/i18n.js`.
+- **Game texts:** every game has its own language (picked on the New game page, default = the interface language). The feed, fate cards, drink lines, cannon lines and the victory are written in it, in both modes. Engine texts live in `backend/app/i18n.py`.
+- **Built-in content:** all 40 events, 35 challenges, dares and toasts, the arena names and the hazards exist in both languages. The Ukrainian events are generated from the English ones (`backend/app/seed/events_uk.py` holds the translations), so they behave identically; a test checks that every string is translated.
+- **Your own content:** the Events tab has a content-language switch; dares and toasts you add go into the language selected there.
+- **Bios:** the offline bio reader understands English and Ukrainian keywords, including negation ("не вміє плавати"), and writes its notes in the bio's language.
+- **AI Gamemakers** write in the game's language automatically.
+
+Ukrainian style used throughout: narrative present tense and names always in their dictionary form ("Під ударом — {name}"), because past-tense verbs depend on gender and arbitrary names can't be declined automatically. Keep to that when you write your own Ukrainian events.
+
+## The built-in Gamemaker (no AI)
+
+Party mode's default Gamemaker plays from two database tables you can edit:
+
+- **Event templates** (`event_templates`): 40 built in, for day, night and specific arenas. Each one is a situation addressed to one player, sometimes involving another tribute (a rival, an ally or anyone) or an item they carry. Each option either rolls the dice (`d20 + stat + 3 per matching skill` against a difficulty, or against the other tribute's roll) or just happens. Success and failure each have an outcome: health, hunger, thirst, items, alliances, drinks, or a **fate** (death or injury) that the doomed player can escape as usual. The feed shows every roll, e.g. "(Agility roll 7, needed 15)", so the bios really matter.
+- **Party tasks** (`party_tasks`): 16 challenges, 13 dares and 6 toasts. Fate cards draw a random challenge and dare (a challenge "against another player" pits the doomed player against their killer when there is one), and about one phase in three opens with a toast everyone drinks.
+
+How events are picked: each living player gets one event per phase that fits the phase, the arena, their hunger, thirst, health and items, and the other tributes around (rivals or allies). Turn 1 is always the Cornucopia. Deadly events get likelier as the game goes on, and from the planned last day on the arena is mostly deadly events. Hunger and thirst rise a little every phase, so the food and water events come into play.
+
+Balance (simulated over hundreds of games of 8 players with random choices): games end around 1–3 days after the planned length, on average with about 16 sips and half a shot per player. Set the planned length to 4 for a shorter evening.
+
+**Make it yours** in the **Events** tab:
+- switch any built-in event, challenge, dare or toast on or off
+- add your own challenges, dares and toasts (in-jokes about your friends work best)
+- add your own events: write them in the format documented at the top of `backend/app/seed/events.py` and send them to `POST /api/content/events` (try it in Swagger at localhost:8000/docs). They're validated, so a typo can't break a game.
+
+Built-in content is seeded on startup by key and never overwritten, so your switches and additions survive restarts and upgrades. Built-in items can be switched off but not deleted.
+
+The built-in events exist in English and Ukrainian; each game uses the content in its own language (falling back to English if you switched all Ukrainian content off).
 
 ## Look and sound
 
@@ -185,19 +221,25 @@ The `choices` table already stores every decision (human and bot): event, prompt
 | POST | `/api/tributes/{id}/photo` | multipart `file` (jpeg/png/webp/gif, max 5 MB) |
 | GET/POST | `/api/arenas` | |
 | GET | `/api/arenas/hazards` | known hazard keys |
-| GET/POST | `/api/games` | create: `{name, arena_id, mode, seed?, tributes: [{tribute_id, controller, sober}]}`, 2–12 tributes. Party mode also takes `players_are_adults` (required), `language`, `target_days`, `max_shots`, `max_sips` |
+| GET/POST | `/api/games` | create: `{name, arena_id, mode, seed?, tributes: [{tribute_id, controller, sober}]}`, 2–12 tributes. All games take `locale` (`en`/`uk`). Party mode also takes `players_are_adults` (required), `ai_provider` (`builtin`/`claude`/`gemini`), `target_days`, `max_shots`, `max_sips` |
 | GET | `/api/games/{id}` | state + pending choices |
 | POST | `/api/games/{id}/advance` | run next phase |
 | POST | `/api/games/{id}/choices/{choice_id}` | `{option}`. Party mode choice kinds: `event`, `escape`, `judge` |
 | GET | `/api/games/{id}/events?after_id=` | narrative log (poll with `after_id`) |
 | GET | `/api/games/{id}/choices` | full decision history |
 | GET | `/api/games/{id}/drinks` | the drinking tab (party mode) |
+| GET | `/api/ai` | which AI providers have keys, and which one reads bios |
+| GET/POST | `/api/content/events` | event templates (POST validates the format) |
+| PATCH/DELETE | `/api/content/events/{id}` | `{enabled}` to switch on/off; delete only your own |
+| GET/POST | `/api/content/tasks` | challenges, dares, toasts |
+| PATCH/DELETE | `/api/content/tasks/{id}` | same rules as events |
 
 ## Known limitations / next steps
 
 - When a human tribute is the *target* of an alliance offer or encounter, the initiator decides. Only the initiator gets a prompt.
 - No auth yet: anyone with the URL can play any game. In party mode everyone taps on one shared screen, so nothing stops a player answering someone else's card.
-- Party mode has only been tested with a scripted stand-in for Claude; real Gamemaker output may need prompt tuning.
+- Party mode and both AI adapters have only been tested with scripted stand-ins, not real Claude or Gemini calls; real output may need prompt tuning, and the two models may need different tuning.
+- The Gemini adapter uses `generate_content` with a JSON response schema. If Gemini rejects the schema it retries once with the schema in the instructions instead.
 - Stats live on the tribute, so editing a bio while that tribute is in a running game changes them mid-game. Snapshot stats into `participants` when a game starts if that matters.
 - Tributes created before migration `0002` keep their hand-entered stats (shown as "manual") until you click Regenerate.
 - Photos live on a Docker volume (`uploads`). Move them to S3/MinIO before deploying anywhere real.

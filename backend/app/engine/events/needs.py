@@ -19,43 +19,40 @@ class Thirst(ChoiceEvent):
         river = self._has_river(ctx)
         options: list[Option] = []
         if "water_bottle" in p.inventory:
-            options.append(Option("drink_bottle", "Drink from your water bottle"))
+            options.append(Option("drink_bottle", ctx.t("thirst.bottle")))
         if river:
-            options.append(Option("drink_river", "Drink straight from the river"))
+            options.append(Option("drink_river", ctx.t("thirst.river")))
             if "iodine" in p.inventory:
-                options.append(Option("purify", "Purify river water with iodine first"))
-        options.append(Option("search", "Keep searching for a cleaner source"))
-        hint = " You can hear a river nearby." if river else ""
-        return ChoiceSpec(
-            prompt=f"{ctx.n(p)}, your lips are cracked and your head is pounding. You need water.{hint}",
-            options=options,
-        )
+                options.append(Option("purify", ctx.t("thirst.purify")))
+        options.append(Option("search", ctx.t("thirst.search")))
+        hint = ctx.t("thirst.hint") if river else ""
+        return ChoiceSpec(prompt=ctx.t("thirst.prompt", name=ctx.n(p), hint=hint), options=options)
 
     def resolve(self, ctx: TurnContext, p: Participant, option: str, context: dict) -> str:
         name = ctx.n(p)
         if option == "drink_bottle" and ctx.take(p, "water_bottle"):
             p.thirst = max(0, p.thirst - 60)
-            return f"{name} drains the water bottle."
+            return ctx.t("thirst.drank_bottle", name=name)
         if option == "purify" and ctx.take(p, "iodine"):
             p.thirst = 0
-            return f"{name} purifies the river water and drinks safely."
+            return ctx.t("thirst.purified", name=name)
         if option == "drink_river":
             p.thirst = 0
             if ctx.rng.random() < ctx.arena.water_safety / 10:
-                return f"{name} drinks from the river. The water is clean."
+                return ctx.t("thirst.clean", name=name)
             if ctx.check(p, "survival", 14, ("medicine",)):
-                ctx.damage(p, 10, "Died from contaminated water")
-                return f"{name} drinks from the river and gets stomach cramps, but recovers."
-            if ctx.damage(p, 40, "Poisoned by contaminated river water"):
-                return f"{name} drinks from the river. The water was poisoned."
-            return f"{name} drinks from the river and gets violently sick."
+                ctx.damage(p, 10, ctx.t("thirst.cause_cramps"))
+                return ctx.t("thirst.cramps", name=name)
+            if ctx.damage(p, 40, ctx.t("thirst.cause_poison")):
+                return ctx.t("thirst.poisoned", name=name)
+            return ctx.t("thirst.sick", name=name)
         # search
         if ctx.check(p, "survival", 18 - ctx.arena.water_availability, ("tracking", "navigation")):
             p.thirst = max(0, p.thirst - 50)
-            return f"{name} follows the moss and finds a clean spring."
+            return ctx.t("thirst.spring", name=name)
         p.thirst = min(100, p.thirst + 10)
-        ctx.damage(p, 5, "Died of dehydration")
-        return f"{name} searches for hours and finds no water."
+        ctx.damage(p, 5, ctx.t("cause_dehydration"))
+        return ctx.t("thirst.none", name=name)
 
 
 class Hunger(ChoiceEvent):
@@ -67,36 +64,36 @@ class Hunger(ChoiceEvent):
     def build(self, ctx: TurnContext, p: Participant) -> ChoiceSpec:
         options: list[Option] = []
         if "food_pack" in p.inventory:
-            options.append(Option("eat_food_pack", "Eat your food pack"))
-        options.append(Option("eat_berries", "Eat the unfamiliar dark berries growing nearby"))
+            options.append(Option("eat_food_pack", ctx.t("hunger.pack")))
+        options.append(Option("eat_berries", ctx.t("hunger.berries")))
         if best_weapon(p.inventory):
-            options.append(Option("hunt", "Go hunting"))
-        options.append(Option("forage", "Forage for roots and plants"))
-        return ChoiceSpec(prompt=f"{ctx.n(p)}, your stomach is cramping from hunger.", options=options)
+            options.append(Option("hunt", ctx.t("hunger.hunt")))
+        options.append(Option("forage", ctx.t("hunger.forage")))
+        return ChoiceSpec(prompt=ctx.t("hunger.prompt", name=ctx.n(p)), options=options)
 
     def resolve(self, ctx: TurnContext, p: Participant, option: str, context: dict) -> str:
         name = ctx.n(p)
         if option == "eat_food_pack" and ctx.take(p, "food_pack"):
             p.hunger = max(0, p.hunger - 60)
-            return f"{name} eats the food pack."
+            return ctx.t("hunger.ate_pack", name=name)
         if option == "eat_berries":
             if ctx.check(p, "intelligence", 14, ("botany",)):
                 p.hunger = max(0, p.hunger - 40)
-                return f"{name} picks only the safe berries and eats well."
+                return ctx.t("hunger.safe_berries", name=name)
             if ctx.rng.random() < 0.4:
-                if ctx.damage(p, 50, "Ate poisonous berries"):
-                    return f"{name} eats the berries. They were poisonous."
-                return f"{name} eats the berries and spends the day vomiting."
+                if ctx.damage(p, 50, ctx.t("hunger.cause_berries")):
+                    return ctx.t("hunger.poison_dead", name=name)
+                return ctx.t("hunger.poison_sick", name=name)
             p.hunger = max(0, p.hunger - 30)
-            return f"{name} eats the berries. Luckily, they were safe."
+            return ctx.t("hunger.lucky", name=name)
         if option == "hunt":
             if ctx.check(p, "agility", 14, ("hunting", "archery", "trapping"), bonus=2):
                 p.hunger = 0
-                return f"{name} hunts down a rabbit and eats well."
+                return ctx.t("hunger.hunted", name=name)
             p.hunger = min(100, p.hunger + 5)
-            return f"{name} wastes hours hunting and catches nothing."
+            return ctx.t("hunger.hunt_fail", name=name)
         # forage
         if ctx.check(p, "survival", 18 - ctx.arena.food_availability, ("foraging", "botany")):
             p.hunger = max(0, p.hunger - 25)
-            return f"{name} digs up some edible roots."
-        return f"{name} forages and finds nothing."
+            return ctx.t("hunger.roots", name=name)
+        return ctx.t("hunger.nothing", name=name)

@@ -124,6 +124,10 @@ img.thumb { width: 44px; height: 44px; object-fit: cover; filter: sepia(0.25); d
 .notes { font-size: var(--s-1); color: var(--ash-dim); margin: 0.2rem 0 0; padding-left: 1rem; }
 #preview:not(:empty) { margin-top: 1rem; border: 1px dashed var(--bronze); padding: 0.75rem 1rem; }
 .bio-cell { max-width: 34ch; color: var(--ash-dim); }
+tr.off td { opacity: 0.45; }
+td.row-actions { white-space: nowrap; text-align: right; width: 1%; }
+td.row-actions label.check { display: inline-flex; font-size: var(--s-1); margin-right: 0.5rem; }
+code { font-size: 0.9em; background: #14110d; padding: 0.05rem 0.3rem; }
 
 /* ---- game ---------------------------------------------------------------- */
 #game-list ul { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 0.4rem 1.2rem; }
@@ -227,3 +231,5 @@ img.thumb { width: 44px; height: 44px; object-fit: cover; filter: sepia(0.25); d
   .choice .prompt { font-size: var(--s0); }
 }
 .fallen:focus { outline: none; }
+
+.content-lang { max-width: 260px; margin: 0 0 1rem; }

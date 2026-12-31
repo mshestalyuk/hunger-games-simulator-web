@@ -5,7 +5,8 @@ from dataclasses import dataclass, field
 
 from sqlalchemy.orm import Session
 
-from app.engine.items import best_weapon, pretty, weapon_bonus
+from app import i18n
+from app.engine.items import best_weapon, weapon_bonus
 from app.engine.skills import SKILLS
 from app.models import Arena, ChoiceStatus, Game, GameEvent, Participant
 
@@ -21,6 +22,17 @@ class TurnContext:
     @property
     def arena(self) -> Arena:
         return self.game.arena
+
+    @property
+    def locale(self) -> str:
+        return self.game.locale or "en"
+
+    def t(self, key: str, **kw) -> str:
+        """A game text in this game's language (see app/i18n.py)."""
+        return i18n.t(self.locale, key, **kw)
+
+    def item(self, key: str) -> str:
+        return i18n.item_name(self.locale, key)
 
     def alive(self) -> list[Participant]:
         return [p for p in self.game.participants if p.alive]
@@ -91,7 +103,7 @@ class TurnContext:
         for c in self.game.choices:  # a dead tribute can't decide anything
             if c.participant is p and c.status == ChoiceStatus.PENDING:
                 c.status = ChoiceStatus.VOID
-        self.log(f"A cannon fires. {self.n(p)} has fallen ({cause}).", "death", p)
+        self.log(self.t("cannon", name=self.n(p), cause=cause), "death", p)
 
     def give(self, p: Participant, item: str) -> None:
         p.inventory = [*p.inventory, item]  # reassign so the JSON column is marked dirty
@@ -117,9 +129,8 @@ class TurnContext:
         winner, loser = (attacker, defender) if a >= d else (defender, attacker)
         weapon = best_weapon(winner.inventory)
         dmg = self.rng.randint(30, 70) + 5 * weapon_bonus(winner.inventory, winner.tribute.skills or [])
-        self.damage(winner, self.rng.randint(0, 15), f"Died of wounds after fighting {self.n(loser)}")
-        how = f" with a {pretty(weapon)}" if weapon else " with bare hands"
-        killed = self.damage(loser, dmg, f"Killed by {self.n(winner)}{how}", killer=winner)
-        if killed:
-            return f"{self.n(winner)} overpowers {self.n(loser)}{how}."
-        return f"{self.n(winner)} wounds {self.n(loser)}{how}, and {self.n(loser)} escapes, bleeding."
+        self.damage(winner, self.rng.randint(0, 15), self.t("cause_wounds_after_fight", loser=self.n(loser)))
+        how = self.t("fight_with", weapon=self.item(weapon)) if weapon else self.t("fight_bare")
+        killed = self.damage(loser, dmg, self.t("cause_killed_by", winner=self.n(winner), how=how), killer=winner)
+        key = "fight_win" if killed else "fight_wound"
+        return self.t(key, winner=self.n(winner), loser=self.n(loser), how=how)

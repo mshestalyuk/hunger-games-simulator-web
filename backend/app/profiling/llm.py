@@ -75,7 +75,7 @@ class ClaudeProfiler:
             )
             block = next(b for b in response.content if b.type == "tool_use")
             result = block.input
-            return Profile(stats=result["stats"], skills=result.get("skills", []), source="llm",
+            return Profile(stats=result["stats"], skills=result.get("skills", []), source="claude",
                            notes=[str(n) for n in result.get("notes", [])][:5]).normalized()
         except Exception as exc:  # network, auth, rate limit, malformed output...
             log.warning("LLM profiling failed, falling back to keywords: %s", exc)

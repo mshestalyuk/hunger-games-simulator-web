@@ -2,7 +2,7 @@
 
 from app.engine.context import TurnContext
 from app.engine.events.base import ChoiceEvent, ChoiceSpec, Option
-from app.engine.items import best_weapon, pretty
+from app.engine.items import best_weapon
 from app.models import Participant
 
 
@@ -24,15 +24,15 @@ class AllianceOffer(ChoiceEvent):
             return None
         q = ctx.rng.choice(candidates)
         weapon = best_weapon(q.inventory)
-        armed = f", a {pretty(weapon)} in hand" if weapon else ""
+        armed = ctx.t("ally.armed", weapon=ctx.item(weapon)) if weapon else ""
         options = [
-            Option("accept", f"Team up with {ctx.n(q)}"),
-            Option("decline", "Refuse and go your own way"),
+            Option("accept", ctx.t("ally.accept", other=ctx.n(q))),
+            Option("decline", ctx.t("ally.decline")),
         ]
         if best_weapon(p.inventory):
-            options.append(Option("ambush", f"Pretend to agree, then attack {ctx.n(q)}"))
+            options.append(Option("ambush", ctx.t("ally.ambush", other=ctx.n(q))))
         return ChoiceSpec(
-            prompt=f"{ctx.n(p)}, {ctx.n(q)} approaches you{armed}. \"We'd last longer together,\" they say. Will you team up?",
+            prompt=ctx.t("ally.prompt", name=ctx.n(p), other=ctx.n(q), armed=armed),
             options=options,
             context={"other_id": q.id},
             involved=[q],
@@ -41,7 +41,7 @@ class AllianceOffer(ChoiceEvent):
     def resolve(self, ctx: TurnContext, p: Participant, option: str, context: dict) -> str:
         q = ctx.get(context["other_id"])
         if q is None or not q.alive:
-            return f"By the time {ctx.n(p)} decides, the other tribute is gone."
+            return ctx.t("ally.gone", name=ctx.n(p))
         if option == "accept":
             target = q.alliance_id or p.alliance_id or ctx.next_alliance_id()
             old = p.alliance_id
@@ -49,10 +49,10 @@ class AllianceOffer(ChoiceEvent):
                 if old is not None and member.alliance_id == old:
                     member.alliance_id = target
             p.alliance_id = q.alliance_id = target
-            return f"{ctx.n(p)} and {ctx.n(q)} shake hands and form an alliance."
+            return ctx.t("ally.formed", name=ctx.n(p), other=ctx.n(q))
         if option == "ambush":
-            return f"{ctx.n(p)} fakes a smile and strikes. " + ctx.fight(p, q, attacker_bonus=4)
-        return f"{ctx.n(p)} turns {ctx.n(q)} down. They part ways warily."
+            return ctx.t("ally.ambushed", name=ctx.n(p)) + ctx.fight(p, q, attacker_bonus=4)
+        return ctx.t("ally.declined", name=ctx.n(p), other=ctx.n(q))
 
 
 class Encounter(ChoiceEvent):
@@ -73,18 +73,14 @@ class Encounter(ChoiceEvent):
             return None
         q = ctx.rng.choice(candidates)
         weapon = best_weapon(q.inventory)
-        armed = f" They're carrying a {pretty(weapon)}." if weapon else ""
-        if betrayal:
-            prompt = (f"{ctx.n(p)}, only your alliance is left. {ctx.n(q)} is asleep a few steps away.{armed} "
-                      "There can only be one victor.")
-        else:
-            prompt = f"{ctx.n(p)}, you stumble upon {ctx.n(q)} by a fallen tree. They haven't seen you yet.{armed}"
+        armed = ctx.t("enc.armed", weapon=ctx.item(weapon)) if weapon else ""
+        key = "enc.betrayal" if betrayal else "enc.prompt"
         return ChoiceSpec(
-            prompt=prompt,
+            prompt=ctx.t(key, name=ctx.n(p), other=ctx.n(q), armed=armed),
             options=[
-                Option("attack", f"Attack {ctx.n(q)}"),
-                Option("sneak_away", "Slip away quietly"),
-                Option("call_truce", "Step out and propose a truce"),
+                Option("attack", ctx.t("enc.attack", other=ctx.n(q))),
+                Option("sneak_away", ctx.t("enc.sneak")),
+                Option("call_truce", ctx.t("enc.truce")),
             ],
             context={"other_id": q.id, "betrayal": betrayal},
             involved=[q],
@@ -93,16 +89,16 @@ class Encounter(ChoiceEvent):
     def resolve(self, ctx: TurnContext, p: Participant, option: str, context: dict) -> str:
         q = ctx.get(context["other_id"])
         if q is None or not q.alive:
-            return f"{ctx.n(p)} looks again, but the other tribute is gone."
+            return ctx.t("enc.gone", name=ctx.n(p))
         if option == "attack":
             if context.get("betrayal"):
                 p.alliance_id = None
-            return f"{ctx.n(p)} attacks first. " + ctx.fight(p, q, attacker_bonus=3)
+            return ctx.t("enc.attacks", name=ctx.n(p)) + ctx.fight(p, q, attacker_bonus=3)
         if option == "sneak_away":
             if ctx.check(p, "stealth", 13, ("camouflage",)):
-                return f"{ctx.n(p)} slips away before {ctx.n(q)} notices."
-            return f"A branch snaps. {ctx.n(q)} spots {ctx.n(p)}. " + ctx.fight(q, p)
+                return ctx.t("enc.slipped", name=ctx.n(p), other=ctx.n(q))
+            return ctx.t("enc.spotted", name=ctx.n(p), other=ctx.n(q)) + ctx.fight(q, p)
         # call_truce
         if ctx.check(p, "charisma", 15, ("persuasion",)):
-            return f"{ctx.n(p)} talks {ctx.n(q)} down. They agree to leave each other alone, for now."
-        return f"{ctx.n(q)} doesn't trust {ctx.n(p)}. " + ctx.fight(q, p)
+            return ctx.t("enc.truced", name=ctx.n(p), other=ctx.n(q))
+        return ctx.t("enc.distrust", name=ctx.n(p), other=ctx.n(q)) + ctx.fight(q, p)

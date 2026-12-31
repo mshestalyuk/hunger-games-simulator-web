@@ -1,5 +1,6 @@
 import json
 import logging
+import time
 from typing import Protocol
 
 import anthropic
@@ -24,7 +25,7 @@ class Director(Protocol):
 class ClaudeDirector:
     def __init__(self, api_key: str, model: str, client: anthropic.Anthropic | None = None):
         self.model = model
-        self.client = client or anthropic.Anthropic(api_key=api_key, timeout=60.0, max_retries=2)
+        self.client = client or anthropic.Anthropic(api_key=api_key, timeout=120.0, max_retries=2)
 
     def plan_turn(self, state: dict, *, language: str, pacing: str) -> TurnPlan:
         system = prompts.PLAN.format(language=language, pacing=pacing)
@@ -39,12 +40,14 @@ class ClaudeDirector:
         content = json.dumps(payload, ensure_ascii=False)
         last_error: Exception | None = None
         for attempt in range(2):  # one retry if the output doesn't validate
+            started = time.monotonic()
             try:
                 response = self.client.messages.create(
                     model=self.model, max_tokens=max_tokens, system=system,
                     tools=[tool], tool_choice={"type": "tool", "name": tool["name"]},
                     messages=[{"role": "user", "content": content}],
                 )
+                log.info("Claude Gamemaker %s (%s) answered in %.1fs", model.__name__, self.model, time.monotonic() - started)
                 block = next(b for b in response.content if b.type == "tool_use")
                 return model.model_validate(block.input)
             except (ValidationError, StopIteration) as exc:

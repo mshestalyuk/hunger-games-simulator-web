@@ -2,7 +2,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.director import ClaudeDirector, DirectorError, get_director
+from app.director import ClaudeDirector, DirectorError, get_directors
 from app.director.schemas import Resolution, TurnPlan
 from app.main import app
 
@@ -43,9 +43,9 @@ class FakeDirector:
 @pytest.fixture
 def director():
     d = FakeDirector()
-    app.dependency_overrides[get_director] = lambda: d
+    app.dependency_overrides[get_directors] = lambda: {"claude": d}
     yield d
-    app.dependency_overrides.pop(get_director, None)
+    app.dependency_overrides.pop(get_directors, None)
 
 
 def _party(client, ids, **extra):
@@ -72,11 +72,11 @@ def test_party_needs_api_key_and_adults(client, make_tributes):
     arena_id = client.get("/api/arenas").json()[0]["id"]
     body = {"name": "P", "arena_id": arena_id, "mode": "party", "players_are_adults": True,
             "tributes": [{"tribute_id": t} for t in ids]}
-    app.dependency_overrides[get_director] = lambda: None
+    app.dependency_overrides[get_directors] = lambda: {}
     assert client.post("/api/games", json=body).status_code == 400
-    app.dependency_overrides[get_director] = lambda: FakeDirector()
+    app.dependency_overrides[get_directors] = lambda: {"claude": FakeDirector()}
     assert client.post("/api/games", json={**body, "players_are_adults": False}).status_code == 422
-    app.dependency_overrides.pop(get_director)
+    app.dependency_overrides.pop(get_directors)
 
 
 def test_every_player_gets_an_event(client, make_tributes, director):
