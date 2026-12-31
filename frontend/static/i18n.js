@@ -27,6 +27,8 @@ const I18N = (() => {
       "games.confirm_one": "Delete the game \u201c{name}\u201d with its whole feed?", "games.confirm_all": "Delete all {n}? Tributes stay.",
       "th.name": "Name", "th.age": "Age", "th.height": "Height", "th.bio": "Bio", "th.skills_why": "Skills / why", "th.skills": "skills",
       "trib.no_skills": "no skills", "trib.read_by": "read by {who}", "btn.regenerate": "Regenerate", "btn.delete": "Delete",
+      "btn.edit": "Edit", "btn.save": "Save", "btn.cancel": "Cancel", "trib.new_photo": "New photo (optional)",
+      "trib.edit_hint": "Saving recalculates stats and skills from the new bio, age and height.",
       "reader.claude": "Claude", "reader.gemini": "Gemini", "reader.keywords": "keyword rules", "reader.hand": "hand",
       // arenas
       "arenas.title": "Arenas", "th.arena": "Name", "th.terrain": "Terrain", "th.climate": "Climate", "th.water": "Water",
@@ -139,6 +141,8 @@ const I18N = (() => {
       "th.name": "Ім'я", "th.age": "Вік", "th.height": "Зріст", "th.bio": "Біографія", "th.skills_why": "Навички / чому",
       "th.skills": "навички",
       "trib.no_skills": "без навичок", "trib.read_by": "розібрано: {who}", "btn.regenerate": "Перерахувати", "btn.delete": "Видалити",
+      "btn.edit": "Редагувати", "btn.save": "Зберегти", "btn.cancel": "Скасувати", "trib.new_photo": "Нове фото (необов'язково)",
+      "trib.edit_hint": "Після збереження характеристики й навички перерахуються з нової біографії, віку та зросту.",
       "reader.claude": "Claude", "reader.gemini": "Gemini", "reader.keywords": "ключові слова", "reader.hand": "вручну",
       "arenas.title": "Арени", "th.arena": "Назва", "th.terrain": "Місцевість", "th.climate": "Клімат", "th.water": "Вода",
       "th.water_safety": "Чистота води", "th.food": "Їжа", "th.hazard_freq": "Частота небезпек", "th.hazards": "Небезпеки",

@@ -94,7 +94,9 @@ async function loadTributes() {
       <td>${esc(x.name)}</td><td class="num">${esc(x.age)}</td><td class="num">${esc(x.height_cm)}</td><td class="bio-cell">${esc(x.bio)}</td>
       ${statCells(x)}
       <td>${esc(skillList(x.skills)) || t("trib.no_skills")} <span class="hint">${t("trib.read_by", { who: reader(x.profile_source) })}</span>${notesList(x.profile_notes)}</td>
-      <td><button data-regen="${x.id}">${t("btn.regenerate")}</button> <button data-delete="${x.id}">${t("btn.delete")}</button></td></tr>`).join("")}</table>`;
+      <td class="row-buttons"><button data-edit="${x.id}">${t("btn.edit")}</button> <button data-regen="${x.id}">${t("btn.regenerate")}</button> <button data-delete="${x.id}">${t("btn.delete")}</button></td></tr>`).join("")}</table>`;
+  document.querySelectorAll("[data-edit]").forEach((b) =>
+    b.addEventListener("click", () => editTribute(b.closest("tr"), tributes.find((x) => String(x.id) === b.dataset.edit))));
   document.querySelectorAll("[data-delete]").forEach((b) =>
     b.addEventListener("click", () => run(async () => {
       const id = b.dataset.delete;
@@ -110,6 +112,43 @@ async function loadTributes() {
     })));
   document.querySelectorAll("[data-regen]").forEach((b) =>
     b.addEventListener("click", () => run(async () => { await api(`/tributes/${b.dataset.regen}/regenerate`, { method: "POST" }); await loadTributes(); })));
+}
+
+// Edit a tribute in place. Saving a new bio, age, height or gender regenerates stats and skills.
+function editTribute(row, x) {
+  if (document.querySelector("#tribute-list tr.editing")) return;  // one at a time
+  row.classList.add("editing");
+  row.innerHTML = `<td colspan="13"><form class="edit-form form-grid">
+    <label><span>${t("f.name")}</span> <input name="name" required maxlength="100" value="${esc(x.name)}"></label>
+    <label><span>${t("f.age")}</span> <input name="age" type="number" min="0" max="150" value="${esc(x.age ?? "")}"></label>
+    <label><span>${t("f.gender")}</span> <input name="gender" maxlength="20" value="${esc(x.gender ?? "")}"></label>
+    <label><span>${t("f.height")}</span> <input name="height_cm" type="number" min="40" max="260" value="${esc(x.height_cm ?? "")}"></label>
+    <label class="wide"><span>${t("f.bio")}</span> <span class="hint">${t("trib.edit_hint")}</span>
+      <textarea name="bio" rows="4" required maxlength="4000">${esc(x.bio)}</textarea></label>
+    <label class="wide"><span>${t("trib.new_photo")}</span> <input name="photo" type="file" accept="image/*"></label>
+    <div class="wide actions"><button type="submit" class="primary">${t("btn.save")}</button>
+      <button type="button" data-cancel>${t("btn.cancel")}</button></div>
+  </form></td>`;
+  const form = row.querySelector("form");
+  form.querySelector("textarea").focus();
+  row.querySelector("[data-cancel]").addEventListener("click", () => run(loadTributes));
+  form.addEventListener("keydown", (e) => { if (e.key === "Escape") row.querySelector("[data-cancel]").click(); });
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    run(async () => {
+      const f = new FormData(form);
+      const num = (k) => (f.get(k) ? Number(f.get(k)) : null);
+      await sendJson("PATCH", `/tributes/${x.id}`, { name: f.get("name"), bio: f.get("bio"), gender: f.get("gender") || null,
+                                                     age: num("age"), height_cm: num("height_cm") });
+      const photo = f.get("photo");
+      if (photo && photo.size) {
+        const fd = new FormData();
+        fd.append("file", photo);
+        await api(`/tributes/${x.id}/photo`, { method: "POST", body: fd });
+      }
+      await loadTributes();
+    });
+  });
 }
 
 function tributeBody(form) {

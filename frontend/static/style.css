@@ -377,3 +377,8 @@ button.roll { min-width: 14rem; }
 button.danger { background: none; color: #f08a80; border-color: rgb(163 38 31 / 0.6); font-size: var(--s-1); }
 button.danger:hover:not(:disabled) { border-color: var(--blood); background: rgb(163 38 31 / 0.15); }
 #bulk-form textarea { margin-bottom: 0.4rem; }
+
+/* editing a tribute in the list */
+tr.editing td { background: var(--char); border-bottom: 1px solid var(--bronze); }
+.edit-form { padding: 0.5rem 0.25rem; }
+td.row-buttons { white-space: nowrap; }

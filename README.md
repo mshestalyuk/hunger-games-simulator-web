@@ -139,6 +139,7 @@ Add it to `app/seed/arenas.py` (it's seeded on the next start), or `POST /api/ar
 
 ## Cleaning up and adding many tributes
 
+- **Tributes tab → "Edit"** on any row: change the name, age, gender, height, bio or photo in place. Saving a new bio, age, height or gender recalculates stats and skills (also for a tribute in a running game: their stats change from the next duel on).
 - **Tributes tab → "Add several at once"**: paste one tribute per block, blocks separated by an empty line. First line: the name, then age and height if you like (`Olya, 27, 165`); the lines below are the bio.
 - **Delete a tribute who already played**: the app asks, then deletes the tribute together with the games they were in. **"Delete all tributes"** clears everything, games included. Your duel content and arenas stay.
 - **Games tab**: "Delete game" in a game's header, "Delete all games" next to the list.
