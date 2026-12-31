@@ -8,7 +8,8 @@ from app.schemas.arena import ArenaRead
 
 class GameEntry(BaseModel):
     tribute_id: int
-    controller: Literal["human", "bot"] = "bot"
+    controller: Literal["human", "bot"] = "bot"  # party mode: always human
+    sober: bool = False  # party mode: this player's drinks are non-alcoholic
 
 
 class GameCreate(BaseModel):
@@ -16,6 +17,14 @@ class GameCreate(BaseModel):
     arena_id: int
     tributes: list[GameEntry] = Field(min_length=2, max_length=MAX_TRIBUTES)
     seed: int | None = None
+    mode: Literal["classic", "party"] = "classic"
+
+    # party mode only
+    players_are_adults: bool = Field(default=False, description="Required for party mode")
+    language: str = Field(default="English", max_length=40)
+    target_days: int = Field(default=5, ge=2, le=15)
+    max_shots: int = Field(default=3, ge=0, le=10, description="Per player; extra shots become sips")
+    max_sips: int = Field(default=30, ge=0, le=100, description="Per player; beyond this, drinks are water")
 
 
 class ChoiceAnswer(BaseModel):
@@ -39,6 +48,9 @@ class ParticipantRead(BaseModel):
     kills: int
     placement: int | None
     death_cause: str | None
+    sober: bool
+    sips: int
+    shots: int
 
 
 class ChoiceRead(BaseModel):
@@ -47,6 +59,7 @@ class ChoiceRead(BaseModel):
     id: int
     participant_id: int
     turn: int
+    kind: str
     event_key: str
     prompt: str
     options: list[dict]
@@ -77,9 +90,26 @@ class GameSummary(BaseModel):
     phase: str
     seed: int
     arena_id: int
+    mode: str
+
+
+class DrinkRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    participant_id: int
+    turn: int
+    sips: int
+    shots: int
+    non_alcoholic: bool
+    reason: str
 
 
 class GameDetail(GameSummary):
+    language: str
+    target_days: int
+    max_shots: int
+    max_sips: int
     arena: ArenaRead
     participants: list[ParticipantRead]
     pending_choices: list[ChoiceRead]

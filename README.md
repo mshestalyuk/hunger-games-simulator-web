@@ -1,6 +1,9 @@
 # Hunger Games Simulator
 
-A web-based Hunger Games simulator. You create up to 12 tributes by writing a short bio (plus optional photo, age and height). Their stats and skills are generated from the bio. Then you pick an arena and run the Games turn by turn (day, night, day...). Tributes you control get decisions to make ("Maks, Misha wants to team up", "Oleksii, you have no water, will you drink from the river?"). Bots decide for themselves.
+A web-based Hunger Games simulator. You create up to 12 tributes by writing a short bio (plus optional photo, age and height). Their stats and skills are generated from the bio. Then you pick an arena and run the Games turn by turn (day, night, day...). There are two modes:
+
+- **Classic**: built-in events, works offline. Tributes you control get decisions to make ("Maks, Misha wants to team up"); bots decide for themselves.
+- **Party**: a drinking game for adults. Claude is the Gamemaker: it writes every event from the players' bios and decides every outcome. Each tribute is a real person in the room. Deaths and injuries can be escaped by drinking more, winning a real-world challenge, or doing a dare.
 
 ## Requirements
 
@@ -13,7 +16,10 @@ A web-based Hunger Games simulator. You create up to 12 tributes by writing a sh
 cp .env.example .env   # optional, every value has a default
 ```
 
-To have Claude generate stats from bios (works in any language, including Ukrainian and Polish), set `ANTHROPIC_API_KEY` in `.env`. Without it, offline English keyword rules are used.
+Set `ANTHROPIC_API_KEY` in `.env` (create one at console.anthropic.com; API usage is billed separately from a claude.ai subscription) to:
+
+- generate stats from bios with Claude (any language, including Ukrainian and Polish) instead of offline English keyword rules
+- enable **party mode** (the AI Gamemaker)
 
 ## 2. Run
 
@@ -62,11 +68,14 @@ hunger-games/
 │   ├── alembic/                # migrations
 │   ├── app/
 │   │   ├── main.py             # FastAPI app, /api routers, /uploads static
-│   │   ├── models/             # Tribute, Arena, Game, Participant, GameEvent, Choice
+│   │   ├── models/             # Tribute, Arena, Game, Participant, GameEvent, Choice, Drink
 │   │   ├── schemas/            # Pydantic request/response models
 │   │   ├── api/routes/         # tributes, arenas, games
+│   │   ├── director/           # party mode AI Gamemaker: prompts, output schemas, Claude client
+│   │   ├── profiling/          # bio -> stats + skills (keyword rules or Claude)
 │   │   ├── engine/             # the simulation (no HTTP inside, easy to test / reuse)
-│   │   │   ├── simulation.py   # game loop: advance(), resolve_choice()
+│   │   │   ├── simulation.py   # classic game loop: advance(), resolve_choice()
+│   │   │   ├── party.py        # party mode loop: AI events, fates, escapes, drink tab
 │   │   │   ├── context.py      # per-turn toolbox: stat checks, damage, fights, logging
 │   │   │   ├── events/         # one file per family of events
 │   │   │   ├── hazards.py      # arena-wide disasters
@@ -121,6 +130,32 @@ Then add `Storm()` to `EVENTS` in `engine/events/__init__.py`. If bots should pl
 
 Add it to `app/seed/arenas.py` (it's seeded on the next start), or `POST /api/arenas`. Hazard keys must exist in `engine/hazards.py` (`GET /api/arenas/hazards` lists them).
 
+## Party mode (drinking game)
+
+Create a game with mode **Party**, tick "all players are of legal drinking age", and mark anyone who isn't drinking as **sober** (their drinks are logged as non-alcoholic).
+
+**Each phase**
+1. The Gamemaker (Claude, `DIRECTOR_MODEL`, default `claude-sonnet-5-5`) reads the whole game: bios, stats, skills, items, health, alliances, drinks so far and the recent log. It writes **one event per living player** with 2–4 options, and may add a phase-wide rule ("everyone in an alliance drinks a sip").
+2. A player taps an option. The Gamemaker decides what happens:
+   - **effects**: small changes applied right away (health −30..+50, hunger, thirst, items, alliances). Effects can never kill.
+   - **drinks**: sips (0–5) and/or shots (0–2), for the chooser, someone else or everyone.
+   - **fates**: deaths or serious injuries, for the chooser or anyone else. A fate is **not applied yet**. It becomes a red "Fate" card for the doomed player.
+3. On a Fate card the player picks:
+   - **Accept**: the fate happens, and they drink the base drink.
+   - **Pay**: drink more (e.g. a shot instead of 2 sips), and the fate is cancelled.
+   - **Challenge**: a real-world challenge the Gamemaker invents (arm wrestle another player, tongue twister…). A blue "Group decides" card appears, and the room taps won or lost.
+   - **Dare**: a harmless dare; the group taps whether they did it.
+   - Losing a challenge or refusing a dare: the fate happens, plus the base drink + 2 extra sips.
+4. When every card is answered, advance to the next phase. The game ends when one tribute is left; the last tribute standing can't be killed by a fate, so there is always a victor.
+
+**Limits** (set per game): `max_shots` per player (extra shots turn into 2 sips each) and `max_sips` per player (after that, every drink is water). The Gamemaker's prompt also forbids chugging, mixing drinks, and unsafe, sexual or out-of-the-room dares; you can tune the tone in `app/director/prompts.py`.
+
+**Pacing**: `target_days` (default 5) tells the Gamemaker roughly when to wrap up. If it never does, the arena forces a finale after twice that many days.
+
+**Safety net for bad AI output**: everything Claude returns is parsed and clamped (`director/schemas.py`) and checked against the real game state. Unknown or dead players are ignored, a player missing from the plan just "lies low", invalid output is retried once, and if the API fails the turn is rolled back (HTTP 502) so you can simply press the button again.
+
+Party mode is not replayable (no seed), and each phase costs one Claude call plus one per answered event.
+
 ## ML hook
 
 `engine/policies.py` defines a `DecisionPolicy` protocol. `HeuristicPolicy` is the default. Write e.g. `ModelPolicy.choose(ctx, participant, choice) -> option_key` and return it from `get_policy()`.
@@ -138,17 +173,19 @@ The `choices` table already stores every decision (human and bot): event, prompt
 | POST | `/api/tributes/{id}/photo` | multipart `file` (jpeg/png/webp/gif, max 5 MB) |
 | GET/POST | `/api/arenas` | |
 | GET | `/api/arenas/hazards` | known hazard keys |
-| GET/POST | `/api/games` | create: `{name, arena_id, seed?, tributes: [{tribute_id, controller}]}`, 2–12 tributes |
+| GET/POST | `/api/games` | create: `{name, arena_id, mode, seed?, tributes: [{tribute_id, controller, sober}]}`, 2–12 tributes. Party mode also takes `players_are_adults` (required), `language`, `target_days`, `max_shots`, `max_sips` |
 | GET | `/api/games/{id}` | state + pending choices |
 | POST | `/api/games/{id}/advance` | run next phase |
-| POST | `/api/games/{id}/choices/{choice_id}` | `{option}` |
+| POST | `/api/games/{id}/choices/{choice_id}` | `{option}`. Party mode choice kinds: `event`, `escape`, `judge` |
 | GET | `/api/games/{id}/events?after_id=` | narrative log (poll with `after_id`) |
 | GET | `/api/games/{id}/choices` | full decision history |
+| GET | `/api/games/{id}/drinks` | the drinking tab (party mode) |
 
 ## Known limitations / next steps
 
 - When a human tribute is the *target* of an alliance offer or encounter, the initiator decides. Only the initiator gets a prompt.
-- No auth yet: anyone with the URL can play any game.
+- No auth yet: anyone with the URL can play any game. In party mode everyone taps on one shared screen, so nothing stops a player answering someone else's card.
+- Party mode has only been tested with a scripted stand-in for Claude; real Gamemaker output may need prompt tuning.
 - Stats live on the tribute, so editing a bio while that tribute is in a running game changes them mid-game. Snapshot stats into `participants` when a game starts if that matters.
 - Tributes created before migration `0002` keep their hand-entered stats (shown as "manual") until you click Regenerate.
 - Photos live on a Docker volume (`uploads`). Move them to S3/MinIO before deploying anywhere real.

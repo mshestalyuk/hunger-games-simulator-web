@@ -3,9 +3,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db import get_session
+from app.director import Director, DirectorError, get_director
 from app.engine import GameError, advance, create_game, resolve_choice
-from app.models import Arena, Game, GameEvent, Tribute
-from app.schemas.game import ChoiceAnswer, ChoiceRead, EventRead, GameCreate, GameDetail, GameSummary
+from app.engine.party import advance_party, resolve_party_choice
+from app.models import Arena, Game, GameEvent, GameMode, Tribute
+from app.schemas.game import ChoiceAnswer, ChoiceRead, DrinkRead, EventRead, GameCreate, GameDetail, GameSummary
 
 router = APIRouter(prefix="/games", tags=["games"])
 
@@ -23,8 +25,23 @@ def list_games(session: Session = Depends(get_session)):
     return session.scalars(select(Game).order_by(Game.id.desc())).all()
 
 
+def _require_director(director: Director | None) -> Director:
+    if director is None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                            "Party mode needs an AI Gamemaker: set ANTHROPIC_API_KEY and restart the backend")
+    return director
+
+
 @router.post("", response_model=GameDetail, status_code=status.HTTP_201_CREATED)
-def new_game(data: GameCreate, session: Session = Depends(get_session)):
+def new_game(data: GameCreate, session: Session = Depends(get_session),
+             director: Director | None = Depends(get_director)):
+    settings: dict = {}
+    if data.mode == GameMode.PARTY:
+        _require_director(director)
+        if not data.players_are_adults:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+                                "Party mode is a drinking game: confirm all players are of legal drinking age")
+        settings = data.model_dump(include={"language", "target_days", "max_shots", "max_sips"})
     arena = session.get(Arena, data.arena_id)
     if arena is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Arena not found")
@@ -36,7 +53,8 @@ def new_game(data: GameCreate, session: Session = Depends(get_session)):
     if missing:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"Tributes not found: {sorted(missing)}")
     try:
-        game = create_game(session, name=data.name, arena=arena, seed=data.seed,
+        game = create_game(session, name=data.name, arena=arena, seed=data.seed, mode=data.mode,
+                           settings=settings, sober_tribute_ids={e.tribute_id for e in data.tributes if e.sober},
                            entries=[(tributes[e.tribute_id], e.controller) for e in data.tributes])
     except GameError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc))
@@ -64,23 +82,43 @@ def get_choices(game_id: int, session: Session = Depends(get_session)):
     return _get_or_404(session, game_id).choices
 
 
+@router.get("/{game_id}/drinks", response_model=list[DrinkRead])
+def get_drinks(game_id: int, session: Session = Depends(get_session)):
+    """The drinking tab (party mode)."""
+    return _get_or_404(session, game_id).drinks
+
+
 @router.post("/{game_id}/advance", response_model=GameDetail)
-def advance_game(game_id: int, session: Session = Depends(get_session)):
+def advance_game(game_id: int, session: Session = Depends(get_session),
+                 director: Director | None = Depends(get_director)):
     game = _get_or_404(session, game_id)
     try:
-        advance(session, game)
+        if game.mode == GameMode.PARTY:
+            advance_party(session, game, _require_director(director))
+        else:
+            advance(session, game)
     except GameError as exc:
         raise HTTPException(status.HTTP_409_CONFLICT, str(exc))
+    except DirectorError as exc:
+        session.rollback()  # nothing from the failed turn is kept; just try again
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"The Gamemaker failed, try again: {exc}")
     session.commit()
     return game
 
 
 @router.post("/{game_id}/choices/{choice_id}", response_model=GameDetail)
-def answer_choice(game_id: int, choice_id: int, answer: ChoiceAnswer, session: Session = Depends(get_session)):
+def answer_choice(game_id: int, choice_id: int, answer: ChoiceAnswer, session: Session = Depends(get_session),
+                  director: Director | None = Depends(get_director)):
     game = _get_or_404(session, game_id)
     try:
-        resolve_choice(session, game, choice_id, answer.option)
+        if game.mode == GameMode.PARTY:
+            resolve_party_choice(session, game, choice_id, answer.option, _require_director(director))
+        else:
+            resolve_choice(session, game, choice_id, answer.option)
     except GameError as exc:
         raise HTTPException(status.HTTP_409_CONFLICT, str(exc))
+    except DirectorError as exc:
+        session.rollback()
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"The Gamemaker failed, try again: {exc}")
     session.commit()
     return game

@@ -30,6 +30,8 @@ services:
       PROFILER: ${PROFILER:-auto}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       PROFILER_MODEL: ${PROFILER_MODEL:-claude-haiku-5-5}
+      # Party mode Gamemaker (needs ANTHROPIC_API_KEY)
+      DIRECTOR_MODEL: ${DIRECTOR_MODEL:-claude-sonnet-5-5}
     volumes:
       - uploads:/data/uploads
     ports:

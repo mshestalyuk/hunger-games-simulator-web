@@ -22,6 +22,15 @@ function showError(err) {
 }
 async function run(fn) { try { showError(null); await fn(); } catch (e) { showError(e); } }
 
+// Party-mode calls wait for Claude (a few seconds): block double clicks and show it's working.
+async function busy(fn) {
+  $("#busy").hidden = false;
+  document.querySelectorAll("#game-view button").forEach((b) => (b.disabled = true));
+  try { await fn(); }
+  catch (e) { await renderGame().catch(() => {}); throw e; }  // re-enable the right buttons, then show the error
+  finally { $("#busy").hidden = true; }
+}
+
 // ---- tabs ------------------------------------------------------------------
 document.querySelectorAll("nav button").forEach((btn) =>
   btn.addEventListener("click", () => run(() => showTab(btn.dataset.tab))));
@@ -101,12 +110,26 @@ async function loadArenas() {
 async function loadNewGame() {
   const [arenas, tributes] = await Promise.all([api("/arenas"), api("/tributes")]);
   $("#arena-select").innerHTML = arenas.map((a) => `<option value="${a.id}">${esc(a.name)}</option>`).join("");
-  $("#entry-table").innerHTML = `<tr><th>Enter</th><th>Tribute</th><th>You decide</th></tr>` +
+  $("#entry-table").innerHTML = `<tr><th>Enter</th><th>Tribute</th><th class="classic-only">You decide</th><th class="party-only">Sober</th></tr>` +
     tributes.map((t, i) => `<tr><td><input type="checkbox" name="enter" value="${t.id}" ${i < MAX_TRIBUTES ? "checked" : ""}></td>
-      <td>${esc(t.name)}</td><td><input type="checkbox" name="human" value="${t.id}"></td></tr>`).join("");
+      <td>${esc(t.name)}</td><td class="classic-only"><input type="checkbox" name="human" value="${t.id}"></td>
+      <td class="party-only"><input type="checkbox" name="sober" value="${t.id}" title="Drinks become non-alcoholic"></td></tr>`).join("");
   document.querySelectorAll("#entry-table input[name=enter]").forEach((c) => c.addEventListener("change", updateEntryCount));
   updateEntryCount();
+  updateMode();
 }
+
+function updateMode() {
+  const party = $("#mode-select").value === "party";
+  $("#party-settings").hidden = !party;
+  $("#seed-label").hidden = party;
+  $("#entry-help").textContent = party
+    ? "Pick 2–12 players. Everyone is a real player; tick \"sober\" for anyone who isn't drinking."
+    : "Pick 2–12 tributes. Tick \"you decide\" for the ones whose choices you'll make; the rest are bots.";
+  document.querySelectorAll(".party-only").forEach((el) => (el.hidden = !party));
+  document.querySelectorAll(".classic-only").forEach((el) => (el.hidden = party));
+}
+$("#mode-select").addEventListener("change", updateMode);
 
 const MAX_TRIBUTES = 12;
 function updateEntryCount() {
@@ -121,12 +144,25 @@ $("#game-form").addEventListener("submit", (e) => {
   run(async () => {
     const form = new FormData(e.target);
     const humans = new Set(form.getAll("human"));
+    const sober = new Set(form.getAll("sober"));
+    const mode = form.get("mode");
     const body = {
       name: form.get("name"),
       arena_id: Number(form.get("arena_id")),
-      tributes: form.getAll("enter").map((id) => ({ tribute_id: Number(id), controller: humans.has(id) ? "human" : "bot" })),
+      mode,
+      tributes: form.getAll("enter").map((id) => ({
+        tribute_id: Number(id), controller: humans.has(id) ? "human" : "bot", sober: sober.has(id),
+      })),
     };
-    if (form.get("seed")) body.seed = Number(form.get("seed"));
+    if (mode === "party") {
+      Object.assign(body, {
+        language: form.get("language") || "English",
+        target_days: Number(form.get("target_days")),
+        max_shots: Number(form.get("max_shots")),
+        max_sips: Number(form.get("max_sips")),
+        players_are_adults: form.get("players_are_adults") === "on",
+      });
+    } else if (form.get("seed")) body.seed = Number(form.get("seed"));
     const game = await postJson("/games", body);
     currentGameId = game.id;
     await showTab("games");
@@ -147,34 +183,41 @@ async function renderGame() {
   const [game, events] = await Promise.all([api(`/games/${currentGameId}`), api(`/games/${currentGameId}/events`)]);
   $("#game-view").hidden = false;
   $("#game-title").textContent = `#${game.id} ${game.name} (${game.arena.name})`;
-  $("#game-status").textContent = `Status: ${game.status} · ${game.turn ? `Day ${game.day}, ${game.phase}` : "not started"} · seed ${game.seed}`;
+  const party = game.mode === "party";
+  $("#game-status").textContent = `${party ? "Party mode" : "Classic"} · Status: ${game.status} · ` +
+    `${game.turn ? `Day ${game.day}, ${game.phase}` : "not started"}` +
+    (party ? ` · limits: ${game.max_shots} shots, ${game.max_sips} sips per player` : ` · seed ${game.seed}`);
   $("#advance-btn").disabled = game.status !== "in_progress";
 
   const byId = Object.fromEntries(game.participants.map((p) => [p.id, p]));
-  $("#choices").innerHTML = game.pending_choices.map((c) => `<div class="choice">
+  const TAGS = { event: "", escape: "Fate: escape or accept", judge: "Group decides" };
+  $("#choices").innerHTML = game.pending_choices.map((c) => `<div class="choice ${esc(c.kind)}">
+      ${TAGS[c.kind] ? `<div class="tag">${TAGS[c.kind]}</div>` : ""}
       <strong>${esc(byId[c.participant_id]?.name)}</strong>: ${esc(c.prompt)}
       ${c.options.map((o) => `<button data-choice="${c.id}" data-option="${esc(o.key)}">${esc(o.label)}</button>`).join("")}
     </div>`).join("");
   document.querySelectorAll("[data-choice]").forEach((b) =>
-    b.addEventListener("click", () => run(async () => {
+    b.addEventListener("click", () => run(() => busy(async () => {
       await postJson(`/games/${currentGameId}/choices/${b.dataset.choice}`, { option: b.dataset.option });
       await loadGames();
-    })));
+    }))));
 
-  $("#participants").innerHTML = `<tr><th></th><th>Name</th><th>Ctrl</th><th>HP</th><th>Hunger</th><th>Thirst</th>
+  const n = (k, word) => `${k} ${word}${k === 1 ? "" : "s"}`;
+  const drinkCell = (p) => party ? `<td>${p.sober ? "sober" : `${n(p.shots, "shot")}, ${n(p.sips, "sip")}`}</td>` : "";
+  $("#participants").innerHTML = `<tr><th></th><th>Name</th><th>Ctrl</th>${party ? "<th>Drinks</th>" : ""}<th>HP</th><th>Hunger</th><th>Thirst</th>
     <th>Inventory</th><th>Alliance</th><th>Kills</th><th>Place</th><th>Fate</th></tr>` +
     game.participants.map((p) => `<tr class="${p.alive ? "" : "dead"}">
       <td>${p.photo_url ? `<img class="thumb" src="${esc(p.photo_url)}">` : ""}</td>
-      <td>${esc(p.name)}</td><td>${esc(p.controller)}</td><td>${p.health}</td><td>${p.hunger}</td><td>${p.thirst}</td>
+      <td>${esc(p.name)}</td><td>${esc(p.controller)}</td>${drinkCell(p)}<td>${p.health}</td><td>${p.hunger}</td><td>${p.thirst}</td>
       <td>${esc(p.inventory.join(", "))}</td><td>${esc(p.alliance_id)}</td><td>${p.kills}</td>
       <td>${esc(p.placement)}</td><td>${esc(p.death_cause)}</td></tr>`).join("");
 
   $("#log").innerHTML = events.map((e) => `<li class="${esc(e.kind)}">${esc(e.text)}</li>`).join("");
 }
 
-$("#advance-btn").addEventListener("click", () => run(async () => {
+$("#advance-btn").addEventListener("click", () => run(() => busy(async () => {
   await api(`/games/${currentGameId}/advance`, { method: "POST" });
   await loadGames();
-}));
+})));
 
 run(() => showTab("tributes"));

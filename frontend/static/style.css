@@ -13,6 +13,14 @@ img.thumb { width: 40px; height: 40px; object-fit: cover; }
 #preview:empty { display: none; }
 .error { color: #b00; }
 .choice { border: 2px solid #c60; padding: .5rem; margin: .5rem 0; }
+.choice.escape { border-color: #b00; background: #fff4f4; }
+.choice.judge { border-color: #06c; background: #f2f7ff; }
+.choice .tag { font-size: .75rem; text-transform: uppercase; color: #666; }
+#busy { margin-left: .5rem; font-style: italic; }
+#log li.drink { color: #8a5a00; }
+#log li.fate { color: #b00; font-style: italic; }
+#log li.escape { color: #070; }
+#log li.narration { font-style: italic; }
 .choice button { display: block; margin: .25rem 0; }
 #log li.death { color: #b00; }
 #log li.system { font-weight: bold; margin-top: .5rem; }

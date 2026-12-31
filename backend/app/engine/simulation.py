@@ -17,7 +17,7 @@ from app.engine.context import TurnContext
 from app.engine.events import CHOICE_EVENTS, EVENTS, AutoEvent, ChoiceEvent
 from app.engine.hazards import HAZARDS
 from app.engine.policies import DecisionPolicy, get_policy
-from app.models import Arena, Choice, ChoiceStatus, Game, GameEvent, GameStatus, Participant, Tribute
+from app.models import Arena, Choice, ChoiceStatus, Game, GameEvent, GameMode, GameStatus, Participant, Tribute
 
 MAX_TURNS = 60  # safety net: the Gamemakers force an ending
 MAX_TRIBUTES = 12
@@ -27,15 +27,20 @@ class GameError(Exception):
     pass
 
 
-def create_game(session: Session, *, name: str, arena: Arena,
-                entries: list[tuple[Tribute, str]], seed: int | None = None) -> Game:
+def create_game(session: Session, *, name: str, arena: Arena, entries: list[tuple[Tribute, str]],
+                seed: int | None = None, mode: str = GameMode.CLASSIC, settings: dict | None = None,
+                sober_tribute_ids: set[int] = frozenset()) -> Game:
+    """settings: party-mode options (language, target_days, max_shots, max_sips)."""
     if not 2 <= len(entries) <= MAX_TRIBUTES:
         raise GameError(f"A game needs 2 to {MAX_TRIBUTES} tributes.")
-    game = Game(name=name, arena=arena, turn=0, status=GameStatus.IN_PROGRESS,
-                seed=seed if seed is not None else random.randrange(2**31))
+    game = Game(name=name, arena=arena, turn=0, status=GameStatus.IN_PROGRESS, mode=mode,
+                seed=seed if seed is not None else random.randrange(2**31), **(settings or {}))
     for tribute, controller in entries:
+        if mode == GameMode.PARTY:
+            controller = "human"  # every tribute is a real player
         game.participants.append(Participant(tribute=tribute, controller=controller, inventory=[],
-                                             alive=True, health=100, hunger=0, thirst=0, kills=0))
+                                             alive=True, health=100, hunger=0, thirst=0, kills=0,
+                                             sober=tribute.id in sober_tribute_ids))
     session.add(game)
     session.add(GameEvent(game=game, turn=0, kind="system", participant_ids=[],
                           text=f"The Games begin in {arena.name}. {len(entries)} tributes rise into the arena."))

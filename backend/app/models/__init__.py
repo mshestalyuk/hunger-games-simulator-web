@@ -2,8 +2,10 @@ from app.models.arena import Arena
 from app.models.game import (
     Choice,
     ChoiceStatus,
+    Drink,
     Game,
     GameEvent,
+    GameMode,
     GameStatus,
     Participant,
 )
@@ -13,8 +15,10 @@ __all__ = [
     "Arena",
     "Choice",
     "ChoiceStatus",
+    "Drink",
     "Game",
     "GameEvent",
+    "GameMode",
     "GameStatus",
     "Participant",
     "STATS",

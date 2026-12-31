@@ -15,6 +15,8 @@ class Settings(BaseSettings):
     profiler: str = "auto"  # auto | keywords | llm
     anthropic_api_key: str | None = None
     profiler_model: str = "claude-haiku-5-5"
+    # Party mode Gamemaker (writes events and decides outcomes). Needs anthropic_api_key.
+    director_model: str = "claude-sonnet-5-5"
 
 
 @lru_cache

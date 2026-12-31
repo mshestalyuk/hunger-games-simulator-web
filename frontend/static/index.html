@@ -48,9 +48,22 @@
     <form id="game-form">
       <label>Name <input name="name" required value="The Games"></label>
       <label>Arena <select name="arena_id" id="arena-select" required></select></label>
-      <label>Seed (optional) <input name="seed" type="number"></label>
-      <p>Pick 2–12 tributes. Tick "you decide" for the ones whose choices you'll make; the rest are bots.
-        <strong id="entry-count"></strong></p>
+      <label>Mode
+        <select name="mode" id="mode-select">
+          <option value="classic">Classic (built-in events, works offline)</option>
+          <option value="party">Party: AI Gamemaker drinking game (needs API key)</option>
+        </select></label>
+      <fieldset id="party-settings" hidden>
+        <legend>Party settings</legend>
+        <label>Story language <input name="language" value="English" maxlength="40"></label>
+        <label>Planned length (days) <input name="target_days" type="number" min="2" max="15" value="5"></label>
+        <label>Max shots per player <input name="max_shots" type="number" min="0" max="10" value="3"></label>
+        <label>Max sips per player (then water) <input name="max_sips" type="number" min="0" max="100" value="30"></label>
+        <label><input type="checkbox" name="players_are_adults"> All players are of legal drinking age</label>
+      </fieldset>
+      <label id="seed-label">Seed (optional) <input name="seed" type="number"></label>
+      <p id="entry-help">Pick 2–12 tributes. Tick "you decide" for the ones whose choices you'll make; the rest are bots.</p>
+      <p><strong id="entry-count"></strong></p>
       <table id="entry-table"></table>
       <button type="submit">Start game</button>
     </form>
@@ -64,6 +77,7 @@
       <h2 id="game-title"></h2>
       <p id="game-status"></p>
       <button id="advance-btn">Advance to next phase</button>
+      <span id="busy" hidden>The Gamemaker is thinking…</span>
       <div id="choices"></div>
       <h3>Tributes</h3>
       <table id="participants"></table>

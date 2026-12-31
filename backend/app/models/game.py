@@ -8,6 +8,11 @@ from app.models.arena import Arena
 from app.models.tribute import Tribute
 
 
+class GameMode:
+    CLASSIC = "classic"  # hardcoded events, offline, bots allowed
+    PARTY = "party"  # Claude is the Gamemaker; every tribute is a real player; drinking game
+
+
 class GameStatus:
     IN_PROGRESS = "in_progress"  # ready to advance to the next turn
     AWAITING_CHOICES = "awaiting_choices"  # human players must decide before advancing
@@ -22,7 +27,14 @@ class Game(Base):
     arena_id: Mapped[int] = mapped_column(ForeignKey("arenas.id", ondelete="RESTRICT"))
     status: Mapped[str] = mapped_column(String(30), default=GameStatus.IN_PROGRESS)
     turn: Mapped[int] = mapped_column(Integer, default=0)  # 1 = Day 1, 2 = Night 1, 3 = Day 2 ...
-    seed: Mapped[int] = mapped_column(Integer)  # makes every game replayable
+    seed: Mapped[int] = mapped_column(Integer)  # makes classic games replayable
+    mode: Mapped[str] = mapped_column(String(20), default=GameMode.CLASSIC, server_default=GameMode.CLASSIC)
+
+    # Party mode settings
+    language: Mapped[str] = mapped_column(String(40), default="English", server_default="English")
+    target_days: Mapped[int] = mapped_column(Integer, default=5, server_default="5")  # pacing hint for the AI
+    max_shots: Mapped[int] = mapped_column(Integer, default=3, server_default="3")  # per player; extra shots become sips
+    max_sips: Mapped[int] = mapped_column(Integer, default=30, server_default="30")  # per player; beyond this: water
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     arena: Mapped[Arena] = relationship()
@@ -34,6 +46,9 @@ class Game(Base):
     )
     choices: Mapped[list["Choice"]] = relationship(
         back_populates="game", cascade="all, delete-orphan", order_by="Choice.id"
+    )
+    drinks: Mapped[list["Drink"]] = relationship(
+        back_populates="game", cascade="all, delete-orphan", order_by="Drink.id"
     )
 
     @property
@@ -70,9 +85,19 @@ class Participant(Base):
     placement: Mapped[int | None] = mapped_column(Integer)  # 1 = winner
     death_turn: Mapped[int | None] = mapped_column(Integer)
     death_cause: Mapped[str | None] = mapped_column(String(255))
+    sober: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")  # drinks become water
 
     game: Mapped[Game] = relationship(back_populates="participants")
     tribute: Mapped[Tribute] = relationship(lazy="joined")
+    drinks: Mapped[list["Drink"]] = relationship(back_populates="participant", order_by="Drink.id")
+
+    @property
+    def sips(self) -> int:
+        return sum(d.sips for d in self.drinks if not d.non_alcoholic)
+
+    @property
+    def shots(self) -> int:
+        return sum(d.shots for d in self.drinks if not d.non_alcoholic)
 
     @property
     def name(self) -> str:
@@ -116,6 +141,8 @@ class Choice(Base):
     game_id: Mapped[int] = mapped_column(ForeignKey("games.id", ondelete="CASCADE"), index=True)
     participant_id: Mapped[int] = mapped_column(ForeignKey("participants.id", ondelete="CASCADE"))
     turn: Mapped[int] = mapped_column(Integer)
+    # event: a situation to react to | escape: a fate the player may escape | judge: the group rules pass/fail
+    kind: Mapped[str] = mapped_column(String(20), default="event", server_default="event")
     event_key: Mapped[str] = mapped_column(String(50))
     prompt: Mapped[str] = mapped_column(Text)
     options: Mapped[list[dict]] = mapped_column(JSONType)  # [{"key": "...", "label": "..."}]
@@ -127,3 +154,22 @@ class Choice(Base):
 
     game: Mapped[Game] = relationship(back_populates="choices")
     participant: Mapped[Participant] = relationship()
+
+
+class Drink(Base):
+    """One drinking penalty. The game's running tab."""
+
+    __tablename__ = "drinks"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    game_id: Mapped[int] = mapped_column(ForeignKey("games.id", ondelete="CASCADE"), index=True)
+    participant_id: Mapped[int] = mapped_column(ForeignKey("participants.id", ondelete="CASCADE"), index=True)
+    turn: Mapped[int] = mapped_column(Integer)
+    sips: Mapped[int] = mapped_column(Integer, default=0)
+    shots: Mapped[int] = mapped_column(Integer, default=0)
+    non_alcoholic: Mapped[bool] = mapped_column(Boolean, default=False)  # sober player or over the limit
+    reason: Mapped[str] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    game: Mapped[Game] = relationship(back_populates="drinks")
+    participant: Mapped[Participant] = relationship(back_populates="drinks")
