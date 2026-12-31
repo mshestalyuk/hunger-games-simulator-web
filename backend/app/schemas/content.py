@@ -1,176 +1,138 @@
-"""Format of event templates and party tasks. Everything that goes into the database is
-checked against these models first."""
+"""Format of the party content (duel games, drink rules, arena events). Everything that goes
+into the database, built-in or yours, is checked against these models first."""
 
 import re
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.engine.skills import SKILLS
-from app.models.tribute import STATS
 
-Who = Literal["me", "other"]
-REQUIREMENT_KEYS = {
-    "has_item",       # list: decider must carry one of these ({item} = the one they have)
-    "feature",        # list: arena must have one of these features (river, lake, caves...)
-    "thirst_min", "hunger_min",   # decider's needs at least this (0-100)
-    "health_max",     # decider's health at most this
-    "min_day", "max_day", "max_turn",
-    "min_alive", "max_alive",
-    "finale",         # true: only from the planned last day on
-}
+Lang = Literal["en", "uk"]
+Stat = Literal["strength", "agility", "intelligence", "charisma", "survival", "stealth"]
+ROOM_CATEGORIES = ("physical", "mind", "social", "luck", "drinking", "talent")
+SINGLE_TARGETS = ("random", "lowest_hp", "highest_hp", "most_wins", "last_loser", "last_winner",
+                  "drunkest", "soberest", "tallest", "shortest", "oldest", "youngest")
+GROUP_TARGETS = ("all", "alive", "fallen")
+Target = Literal["none", "all", "alive", "fallen", "random", "lowest_hp", "highest_hp", "most_wins", "last_loser",
+                 "last_winner", "drunkest", "soberest", "tallest", "shortest", "oldest", "youngest"]
+KEY = r"^[a-z0-9_]{1,80}$"
 
 
-class Effect(BaseModel):
+def _placeholders(text: str | None, allowed: set[str], where: str) -> None:
+    bad = set(re.findall(r"{(\w+)}", text or "")) - allowed
+    if bad:
+        names = " ".join("{" + a + "}" for a in sorted(allowed)) or "none"
+        raise ValueError(f"{where}: unknown placeholders {sorted(bad)}; allowed here: {names}")
+
+
+class DuelGameIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    health: int = Field(default=0, ge=-30, le=50)  # can't kill; use a fate for that
-    hunger: int = Field(default=0, ge=-100, le=40)
-    thirst: int = Field(default=0, ge=-100, le=40)
-    add_items: list[str] = []  # "@weapon" / "@supply" = a random one
-    remove_items: list[str] = []
-
-
-class DrinkSpec(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    who: Literal["me", "other", "all"] = "me"
-    sips: int = Field(default=0, ge=0, le=5)
-    shots: int = Field(default=0, ge=0, le=2)
-    reason: str = ""
-
-
-class Amount(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    sips: int = Field(default=2, ge=0, le=5)
-    shots: int = Field(default=0, ge=0, le=2)
-
-
-class FateSpec(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    who: Who = "me"
-    kind: Literal["death", "injury"]
-    damage: int = Field(default=50, ge=20, le=95)  # injury only
-    cause: str
-    killer: Who | None = None
-    text: str  # the cliffhanger on the fate card
-    drink: Amount = Amount()  # drunk if the player accepts the fate
-    escaped_text: str | None = None
-
-
-class Outcome(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    text: str
-    me: Effect | None = None
-    other: Effect | None = None
-    drinks: list[DrinkSpec] = []
-    fate: FateSpec | None = None
-    ally: bool = False           # me and other form an alliance
-    break_alliance: bool = False  # me leaves their alliance
-
-
-class Check(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    stat: Literal["strength", "agility", "intelligence", "charisma", "survival", "stealth"]
-    dc: int | None = Field(default=None, ge=5, le=30)  # d20 + stat + 3 per skill >= dc
-    vs: Literal["other"] | None = None  # or a contest: both roll d20 + stat
+    key: str = Field(pattern=KEY)
+    lang: Lang = "uk"
+    kind: Literal["room", "dice"]
+    category: Literal["physical", "mind", "social", "luck", "drinking", "talent", "arena"]
+    title: str = Field(min_length=1, max_length=120)
+    text: str = Field(min_length=3, max_length=600)
+    win_text: str | None = Field(default=None, max_length=400)
+    stat: Stat | None = None
     skills: list[str] = []
-
-    @model_validator(mode="after")
-    def _one_kind(self):
-        if (self.dc is None) == (self.vs is None):
-            raise ValueError("a check needs exactly one of 'dc' or 'vs'")
-        unknown = set(self.skills) - SKILLS.keys()
-        if unknown:
-            raise ValueError(f"unknown skills {sorted(unknown)}; known: {sorted(SKILLS)}")
-        return self
-
-
-class OptionSpec(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    key: str = Field(pattern=r"^[a-z0-9_]{1,40}$")
-    label: str = Field(min_length=1, max_length=200)
-    check: Check | None = None
-    success: Outcome | None = None
-    failure: Outcome | None = None
-    outcome: Outcome | None = None  # options without a roll
+    terrains: list[str] = []
+    both_sips: int = Field(default=0, ge=0, le=3)
+    min_day: int = Field(default=1, ge=1, le=10)
+    weight: int = Field(default=10, ge=1, le=100)
+    enabled: bool = True
 
     @model_validator(mode="after")
     def _shape(self):
-        if self.check:
-            if not (self.success and self.failure) or self.outcome:
-                raise ValueError(f"option '{self.key}': a check needs 'success' and 'failure'")
-        elif not self.outcome or self.success or self.failure:
-            raise ValueError(f"option '{self.key}': without a check, give one 'outcome'")
+        if self.kind == "dice":
+            if self.category != "arena" or not self.stat or not self.win_text:
+                raise ValueError("a dice duel needs category 'arena', a stat and a win_text")
+        elif self.category == "arena" or self.stat or self.win_text or self.skills:
+            raise ValueError(f"a room game needs one of {ROOM_CATEGORIES} and no stat, skills or win_text")
+        unknown = set(self.skills) - SKILLS.keys()
+        if unknown:
+            raise ValueError(f"unknown skills {sorted(unknown)}; known: {sorted(SKILLS)}")
+        _placeholders(self.text, {"a", "b"}, "text")
+        _placeholders(self.win_text, {"winner", "loser"}, "win_text")
         return self
 
 
-class EventTemplateIn(BaseModel):
+class DrinkRuleIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    key: str = Field(pattern=r"^[a-z0-9_]{1,80}$")
-    lang: Literal["en", "uk"] = "en"
+    key: str = Field(pattern=KEY)
+    lang: Lang = "uk"
     title: str = Field(min_length=1, max_length=120)
-    phase: Literal["day", "night", "any"] = "any"
-    terrains: list[str] = []
-    other: Literal["none", "rival", "ally", "any"] = "none"
-    requires: dict = {}
-    prompt: str = Field(min_length=1)
-    options: list[OptionSpec] = Field(min_length=2, max_length=4)
-    weight: int = Field(default=10, ge=1, le=1000)
-    deadliness: int = Field(default=1, ge=0, le=3)
+    note: str | None = Field(default=None, max_length=300)
+    loser_sips: int = Field(default=0, ge=0, le=5)
+    loser_shots: int = Field(default=0, ge=0, le=1)
+    winner_sips: int = Field(default=0, ge=0, le=3)
+    others_sips: int = Field(default=0, ge=0, le=2)
+    give_sips: int = Field(default=0, ge=0, le=5)
+    min_day: int = Field(default=1, ge=1, le=10)
+    weight: int = Field(default=10, ge=1, le=100)
     enabled: bool = True
 
-    @field_validator("requires")
-    @classmethod
-    def _requires(cls, v: dict) -> dict:
-        unknown = set(v) - REQUIREMENT_KEYS
-        if unknown:
-            raise ValueError(f"unknown requirements {sorted(unknown)}; known: {sorted(REQUIREMENT_KEYS)}")
-        return v
-
     @model_validator(mode="after")
-    def _consistent(self):
-        keys = [o.key for o in self.options]
-        if len(set(keys)) != len(keys):
-            raise ValueError("option keys must be unique")
-        texts = [self.prompt] + [o.label for o in self.options]
-        uses_other = any("{other}" in t for t in texts) or any(
-            (oc and (oc.other or oc.ally or (oc.fate and (oc.fate.who == "other" or oc.fate.killer == "other"))
-                     or any(d.who == "other" for d in oc.drinks)))
-            or (o.check and o.check.vs)
-            for o in self.options for oc in (o.success, o.failure, o.outcome))
-        if uses_other and self.other == "none":
-            raise ValueError("this event refers to another tribute: set 'other' to rival, ally or any")
-        if "{item}" in " ".join(texts) and not self.requires.get("has_item"):
-            raise ValueError("{item} needs requires.has_item")
-        for t in texts:
-            bad = set(re.findall(r"{(\w+)}", t)) - {"name", "other", "item", "arena"}
-            if bad:
-                raise ValueError(f"unknown placeholders {sorted(bad)}; use {{name}} {{other}} {{item}} {{arena}}")
+    def _shape(self):
+        if not (self.loser_sips or self.loser_shots):
+            raise ValueError("the loser always drinks something: set loser_sips or loser_shots")
+        _placeholders(self.note, {"winner", "loser"}, "note")
         return self
 
 
-class EventTemplateRead(EventTemplateIn):
+class ArenaEventIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    key: str = Field(pattern=KEY)
+    lang: Lang = "uk"
+    title: str = Field(min_length=1, max_length=120)
+    text: str = Field(min_length=3, max_length=600)
+    phase: Literal["day", "night", "any"] = "any"
+    target: Target = "none"
+    sips: int = Field(default=0, ge=0, le=3)
+    shots: int = Field(default=0, ge=0, le=1)
+    hp: int = Field(default=0, ge=-30, le=30)
+    others_sips: int = Field(default=0, ge=0, le=2)
+    min_day: int = Field(default=1, ge=1, le=10)
+    needs_fallen: bool = False
+    terrains: list[str] = []
+    weight: int = Field(default=10, ge=1, le=100)
+    enabled: bool = True
+
+    @model_validator(mode="after")
+    def _shape(self):
+        single = self.target in SINGLE_TARGETS
+        _placeholders(self.text, {"name"} if single else set(), "text")
+        if single and "{name}" not in self.text:
+            raise ValueError("an event with a single target must say who it is: put {name} in the text")
+        if self.hp and not single:
+            raise ValueError("hp only works with a single target")
+        if self.others_sips and not single:
+            raise ValueError("others_sips only works with a single target")
+        if self.target == "none" and (self.sips or self.shots):
+            raise ValueError("target 'none' drinks nothing; pick who drinks")
+        if self.target == "fallen" and not self.needs_fallen:
+            raise ValueError("target 'fallen' needs needs_fallen: true")
+        return self
+
+
+class _Read(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: int
     custom: bool
 
 
-class EventToggle(BaseModel):
+class DuelGameRead(DuelGameIn, _Read):
+    pass
+
+
+class DrinkRuleRead(DrinkRuleIn, _Read):
+    pass
+
+
+class ArenaEventRead(ArenaEventIn, _Read):
+    pass
+
+
+class Toggle(BaseModel):
     enabled: bool
-
-
-class PartyTaskIn(BaseModel):
-    lang: Literal["en", "uk"] = "en"
-    kind: Literal["challenge", "dare", "toast"]
-    text: str = Field(min_length=3, max_length=400)
-    needs_opponent: bool = False
-    sips: int = Field(default=1, ge=1, le=5)
-
-
-class PartyTaskRead(PartyTaskIn):
-    model_config = ConfigDict(from_attributes=True)
-    id: int
-    enabled: bool
-    custom: bool
-
-
-assert set(STATS) == {"strength", "agility", "intelligence", "charisma", "survival", "stealth"}

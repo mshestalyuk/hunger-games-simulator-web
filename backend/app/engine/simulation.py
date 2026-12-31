@@ -31,7 +31,7 @@ class GameError(Exception):
 def create_game(session: Session, *, name: str, arena: Arena, entries: list[tuple[Tribute, str]],
                 seed: int | None = None, mode: str = GameMode.CLASSIC, settings: dict | None = None,
                 sober_tribute_ids: set[int] = frozenset()) -> Game:
-    """settings: party-mode options (language, target_days, max_shots, max_sips)."""
+    """settings: game options (locale, and for party mode: max_shots, max_sips, plan)."""
     if not 2 <= len(entries) <= MAX_TRIBUTES:
         raise GameError(f"A game needs 2 to {MAX_TRIBUTES} tributes.")
     game = Game(name=name, arena=arena, turn=0, status=GameStatus.IN_PROGRESS, mode=mode,

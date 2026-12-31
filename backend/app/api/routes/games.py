@@ -3,10 +3,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db import get_session
-from app.i18n import AI_LANGUAGE
-from app.director import PROVIDER_KEYS, PROVIDER_LABELS, Director, DirectorError, get_directors
 from app.engine import GameError, advance, create_game, resolve_choice
-from app.engine.party import advance_party, resolve_party_choice
+from app.engine.duel import advance_duel, resolve_duel
 from app.models import Arena, Game, GameEvent, GameMode, Tribute
 from app.schemas.game import ChoiceAnswer, ChoiceRead, DrinkRead, EventRead, GameCreate, GameDetail, GameSummary
 
@@ -14,7 +12,7 @@ router = APIRouter(prefix="/games", tags=["games"])
 
 
 def _get_or_404(session: Session, game_id: int) -> Game:
-    # Lock the row so two concurrent "advance" calls can't run the same turn twice.
+    # Lock the row so two concurrent "advance" calls can't run the same step twice.
     game = session.scalar(select(Game).where(Game.id == game_id).with_for_update())
     if game is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Game not found")
@@ -26,31 +24,15 @@ def list_games(session: Session = Depends(get_session)):
     return session.scalars(select(Game).order_by(Game.id.desc())).all()
 
 
-def _director(directors: dict[str, Director], provider: str) -> Director:
-    director = directors.get(provider)
-    if director is None:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST,
-                            f"{PROVIDER_LABELS.get(provider, provider)} isn't set up as a Gamemaker: "
-                            f"set {PROVIDER_KEYS.get(provider, 'its API key')} and restart the backend")
-    return director
-
-
 @router.post("", response_model=GameDetail, status_code=status.HTTP_201_CREATED)
-def new_game(data: GameCreate, session: Session = Depends(get_session),
-             directors: dict[str, Director] = Depends(get_directors)):
+def new_game(data: GameCreate, session: Session = Depends(get_session)):
     settings: dict = {"locale": data.locale}
     if data.mode == GameMode.PARTY:
-        if not directors:
-            raise HTTPException(status.HTTP_400_BAD_REQUEST, "No Gamemaker is available")
-        provider = data.ai_provider or next(iter(directors))
-        _director(directors, provider)
         if not data.players_are_adults:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
                                 "Party mode is a drinking game: confirm all players are of legal drinking age")
-        settings |= data.model_dump(include={"language", "target_days", "max_shots", "max_sips"})
-        if data.language == "English":  # default: AI writes in the game's language
-            settings["language"] = AI_LANGUAGE[data.locale]
-        settings["ai_provider"] = provider
+        settings |= data.model_dump(include={"max_shots", "max_sips"})
+        settings["plan"] = {"pace": data.pace, "day": 0, "phase": "night"}
     arena = session.get(Arena, data.arena_id)
     if arena is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Arena not found")
@@ -98,36 +80,30 @@ def get_drinks(game_id: int, session: Session = Depends(get_session)):
 
 
 @router.post("/{game_id}/advance", response_model=GameDetail)
-def advance_game(game_id: int, session: Session = Depends(get_session),
-                 directors: dict[str, Director] = Depends(get_directors)):
+def advance_game(game_id: int, session: Session = Depends(get_session)):
+    """Classic: the next day or night. Party: the next step (a duel, its result, an arena event…)."""
     game = _get_or_404(session, game_id)
     try:
         if game.mode == GameMode.PARTY:
-            advance_party(session, game, _director(directors, game.ai_provider))
+            advance_duel(session, game)
         else:
             advance(session, game)
     except GameError as exc:
         raise HTTPException(status.HTTP_409_CONFLICT, str(exc))
-    except DirectorError as exc:
-        session.rollback()  # nothing from the failed turn is kept; just try again
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"The Gamemaker ({PROVIDER_LABELS.get(game.ai_provider)}) failed, try again: {exc}")
     session.commit()
     return game
 
 
 @router.post("/{game_id}/choices/{choice_id}", response_model=GameDetail)
-def answer_choice(game_id: int, choice_id: int, answer: ChoiceAnswer, session: Session = Depends(get_session),
-                  directors: dict[str, Director] = Depends(get_directors)):
+def answer_choice(game_id: int, choice_id: int, answer: ChoiceAnswer, session: Session = Depends(get_session)):
+    """Classic: a tribute's decision. Party: the duel's winner ("a" / "b"), "roll" for dice, or "swap"."""
     game = _get_or_404(session, game_id)
     try:
         if game.mode == GameMode.PARTY:
-            resolve_party_choice(session, game, choice_id, answer.option, _director(directors, game.ai_provider))
+            resolve_duel(session, game, choice_id, answer.option)
         else:
             resolve_choice(session, game, choice_id, answer.option)
     except GameError as exc:
         raise HTTPException(status.HTTP_409_CONFLICT, str(exc))
-    except DirectorError as exc:
-        session.rollback()
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"The Gamemaker ({PROVIDER_LABELS.get(game.ai_provider)}) failed, try again: {exc}")
     session.commit()
     return game

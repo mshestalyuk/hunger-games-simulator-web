@@ -1,19 +1,18 @@
-"""Choosing the AI provider: per-game Gamemaker, Gemini adapters, profiler selection."""
+"""AI bio readers: Gemini helpers, the Gemini profiler, and which reader is active."""
 
 import json
 from types import SimpleNamespace
 
+import httpx
 import pytest
 from google.genai import errors
+from pydantic import BaseModel
 
 from app.config import get_settings
-from app.director import DirectorError, get_directors
-from app.director.gemini import GeminiDirector
-from app.main import app
 from app.profiling import get_profiler, profiler_name
 from app.profiling.base import ProfileInput
 from app.profiling.gemini import GeminiProfiler
-from test_party import FakeDirector
+from app.profiling.gemini_client import call_gemini_json, make_client
 
 
 class FakeGemini:
@@ -31,45 +30,68 @@ class FakeGemini:
         return SimpleNamespace(text=reply if isinstance(reply, str) else json.dumps(reply))
 
 
-PLAN = {"narration": "Fog.", "drinks": [], "events": [
-    {"participant_id": 1, "involves": [], "prompt": "p", "options": [{"key": "a", "label": "A"}, {"key": "b", "label": "B"}]}]}
+class Out(BaseModel):
+    word: str
+
+
+SCHEMA = {"type": "object", "properties": {"word": {"type": "string"}}, "required": ["word"]}
+
+
+class Boom(Exception):
+    pass
 
 
 def _client_error(code=400):
     return errors.ClientError(code, {"error": {"code": code, "message": "bad schema", "status": "INVALID_ARGUMENT"}})
 
 
-# ---- Gemini Gamemaker ----------------------------------------------------------
+def _call(fake, **kw):
+    return call_gemini_json(fake, "gemini-4-hydrogen", "Answer in Polish.", SCHEMA, {"x": 1}, Out, Boom, **kw)
 
-def test_gemini_director_sends_schema_and_language():
-    fake = FakeGemini(PLAN)
-    plan = GeminiDirector("k", "gemini-4-hydrogen", client=fake).plan_turn({"x": 1}, language="Polish", pacing="soon")
-    assert plan.events[0].participant_id == 1
+
+# ---- the shared Gemini call -----------------------------------------------------
+
+def test_gemini_call_sends_schema():
+    fake = FakeGemini({"word": "tak"})
+    assert _call(fake).word == "tak"
     call = fake.calls[0]
     assert call["model"] == "gemini-4-hydrogen"
     assert call["config"].response_mime_type == "application/json"
-    assert call["config"].response_json_schema["required"] == ["events", "drinks"]
+    assert call["config"].response_json_schema["required"] == ["word"]
     assert "Polish" in call["config"].system_instruction
 
 
-def test_gemini_director_retries_bad_json_then_gives_up():
-    fake = FakeGemini("not json", PLAN)
-    assert GeminiDirector("k", "m", client=fake).plan_turn({}, language="English", pacing="").narration == "Fog."
-    with pytest.raises(DirectorError):
-        GeminiDirector("k", "m", client=FakeGemini("{}", "{}")).plan_turn({}, language="English", pacing="")
+def test_gemini_call_retries_bad_json_then_gives_up():
+    assert _call(FakeGemini("not json", {"word": "ok"})).word == "ok"
+    with pytest.raises(Boom):
+        _call(FakeGemini("{}", "{}"))
 
 
-def test_gemini_director_falls_back_when_schema_rejected():
-    fake = FakeGemini(_client_error(400), PLAN)
-    plan = GeminiDirector("k", "m", client=fake).plan_turn({}, language="English", pacing="")
-    assert plan.narration == "Fog."
+def test_gemini_call_falls_back_when_schema_rejected():
+    fake = FakeGemini(_client_error(400), {"word": "ok"})
+    assert _call(fake).word == "ok"
     retry = fake.calls[1]["config"]
     assert retry.response_json_schema is None and "JSON Schema" in retry.system_instruction
 
 
-def test_gemini_auth_error_is_a_director_error():
-    with pytest.raises(DirectorError):
-        GeminiDirector("k", "m", client=FakeGemini(_client_error(403))).plan_turn({}, language="English", pacing="")
+def test_gemini_auth_error_and_timeout_raise():
+    with pytest.raises(Boom):
+        _call(FakeGemini(_client_error(403)))
+    with pytest.raises(Boom, match="didn't answer"):
+        _call(FakeGemini(httpx.ReadTimeout("slow")))
+
+
+def test_gemini_uses_low_thinking_by_default_and_can_be_changed():
+    fake = FakeGemini({"word": "a"}, {"word": "b"})
+    _call(fake)
+    assert fake.calls[0]["config"].thinking_config.thinking_level.value.lower() == "low"
+    _call(fake, thinking=None)
+    assert fake.calls[1]["config"].thinking_config is None
+
+
+def test_gemini_client_has_timeout_and_retries():
+    opts = make_client("k")._api_client._http_options
+    assert opts.timeout == 120_000 and opts.retry_options.attempts == 3 and 429 in opts.retry_options.http_status_codes
 
 
 # ---- Gemini profiler ----------------------------------------------------------
@@ -108,73 +130,15 @@ def test_profiler_selection(monkeypatch, env, expected):
         get_profiler.cache_clear()
 
 
-# ---- per-game Gamemaker choice -----------------------------------------------
-
-def _party_body(client, ids, **extra):
-    arena_id = client.get("/api/arenas").json()[0]["id"]
-    return {"name": "P", "arena_id": arena_id, "mode": "party", "players_are_adults": True,
-            "tributes": [{"tribute_id": t} for t in ids], **extra}
-
-
-def test_each_game_uses_its_own_gamemaker(client, make_tributes):
-    claude, gemini = FakeDirector(), FakeDirector()
-    calls = []
-    claude.plan_turn = lambda *a, _f=claude.plan_turn, **k: (calls.append("claude"), _f(*a, **k))[1]
-    gemini.plan_turn = lambda *a, _f=gemini.plan_turn, **k: (calls.append("gemini"), _f(*a, **k))[1]
-    app.dependency_overrides[get_directors] = lambda: {"claude": claude, "gemini": gemini}
-    try:
-        ids = make_tributes(3)
-        g1 = client.post("/api/games", json=_party_body(client, ids, ai_provider="gemini")).json()
-        g2 = client.post("/api/games", json=_party_body(client, ids)).json()  # default: first configured
-        assert g1["ai_provider"] == "gemini" and g2["ai_provider"] == "claude"
-        client.post(f"/api/games/{g1['id']}/advance")
-        client.post(f"/api/games/{g2['id']}/advance")
-        assert calls == ["gemini", "claude"]
-    finally:
-        app.dependency_overrides.pop(get_directors, None)
-
-
-def test_unconfigured_provider_is_refused(client, make_tributes):
-    app.dependency_overrides[get_directors] = lambda: {"claude": FakeDirector()}
-    try:
-        r = client.post("/api/games", json=_party_body(client, make_tributes(2), ai_provider="gemini"))
-        assert r.status_code == 400 and "GEMINI_API_KEY" in r.json()["detail"]
-    finally:
-        app.dependency_overrides.pop(get_directors, None)
-
-
 def test_ai_status_endpoint(client, monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "g")
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("PROFILER", raising=False)
     get_settings.cache_clear()
     try:
-        body = client.get("/api/ai").json()
-        assert {p["id"]: p["configured"] for p in body["providers"]} == {"claude": False, "gemini": True, "builtin": True}
-        assert body["profiler"] == "gemini"
+        assert client.get("/api/ai").json() == {"profiler": "gemini"}
     finally:
         get_settings.cache_clear()
-
-
-# ---- speed and hangs (a real game hit nginx's 60s timeout waiting on Gemini) ---
-
-def test_gemini_uses_low_thinking_by_default_and_can_be_changed():
-    fake = FakeGemini(PLAN, PLAN)
-    GeminiDirector("k", "m", client=fake).plan_turn({}, language="English", pacing="")
-    assert fake.calls[0]["config"].thinking_config.thinking_level.value.lower() == "low"
-    GeminiDirector("k", "m", client=fake, thinking=None).plan_turn({}, language="English", pacing="")
-    assert fake.calls[1]["config"].thinking_config is None
-
-
-def test_gemini_network_timeout_becomes_a_director_error():
-    import httpx
-    with pytest.raises(DirectorError, match="didn't answer"):
-        GeminiDirector("k", "m", client=FakeGemini(httpx.ReadTimeout("slow"))).plan_turn({}, language="English", pacing="")
-
-
-def test_gemini_client_has_timeout_and_retries():
-    from app.director.gemini import make_client
-    opts = make_client("k")._api_client._http_options
-    assert opts.timeout == 120_000 and opts.retry_options.attempts == 3 and 429 in opts.retry_options.http_status_codes
 
 
 def test_root_redirects_to_api_docs(client):

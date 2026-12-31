@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Hunger Games Simulator</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%231d1813'/%3E%3Cpath d='M16 5l3 8h-6zM9 27l7-14 7 14z' fill='%23c39549'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -12,7 +13,7 @@
     <nav aria-label="Sections">
       <button data-tab="tributes" data-i18n="nav.tributes">Tributes</button>
       <button data-tab="arenas" data-i18n="nav.arenas">Arenas</button>
-      <button data-tab="events" data-i18n="nav.events">Events</button>
+      <button data-tab="events" data-i18n="nav.events">Duels</button>
       <button data-tab="new-game" data-i18n="nav.new_game">New game</button>
       <button data-tab="games" data-i18n="nav.games">Games</button>
     </nav>
@@ -51,31 +52,53 @@
       <div id="arena-list"></div>
     </section>
 
-    <!-- Events -->
+    <!-- Duels, stakes and arena events -->
     <section id="events" hidden>
-      <h2 data-i18n="ev.tasks_title">Challenges, dares and toasts</h2>
-      <p class="hint" data-i18n="ev.tasks_hint"></p>
-      <label class="content-lang"><span data-i18n="ev.content_lang">Content language</span>
+      <h2 data-i18n="c.title">Duels, stakes and arena events</h2>
+      <p class="hint lead" data-i18n="c.hint"></p>
+      <label class="content-lang"><span data-i18n="c.lang">Content language</span>
         <select id="content-lang">
           <option value="uk">Українська</option>
           <option value="en">English</option>
         </select></label>
-      <form id="task-form" class="panel form-grid">
-        <label><span data-i18n="ev.kind">Kind</span>
-          <select name="kind">
-            <option value="dare" data-i18n="kind.dare">Dare</option>
-            <option value="challenge" data-i18n="kind.challenge">Challenge</option>
-            <option value="toast" data-i18n="kind.toast">Toast (everyone drinks)</option>
-          </select></label>
-        <label class="wide"><span data-i18n="ev.text">Text</span>
-          <input name="text" required minlength="3" maxlength="400" data-i18n-placeholder="ev.text_placeholder"></label>
-        <label class="check"><input type="checkbox" name="needs_opponent"> <span data-i18n="ev.vs_label">Against another player (challenges)</span></label>
-        <label><span data-i18n="ev.sips_label">Sips (toasts)</span> <input name="sips" type="number" min="1" max="5" value="1"></label>
-        <div class="wide actions"><button type="submit" class="primary" data-i18n="ev.add">Add</button></div>
-      </form>
-      <div id="task-list"></div>
-      <h2 data-i18n="ev.events_title">Events</h2>
-      <p class="hint" data-i18n="ev.events_hint"></p>
+
+      <h3 class="section-head" data-i18n="c.room_title">Mini-games for the room</h3>
+      <p class="hint" data-i18n="c.room_hint"></p>
+      <details class="add-form">
+        <summary data-i18n="c.add_room">Add a mini-game</summary>
+        <form id="room-form" class="panel form-grid">
+          <label><span data-i18n="f.title">Title</span> <input name="title" required maxlength="120"></label>
+          <label><span data-i18n="f.category">Kind</span> <select name="category" id="room-category"></select></label>
+          <label><span data-i18n="f.both_sips">Sips both drink while playing</span>
+            <input name="both_sips" type="number" min="0" max="3" value="0"></label>
+          <label class="wide"><span data-i18n="f.rules">Rules</span>
+            <textarea name="text" rows="2" required minlength="3" maxlength="600" data-i18n-placeholder="f.rules_placeholder"></textarea></label>
+          <div class="wide actions"><button type="submit" class="primary" data-i18n="c.add">Add</button></div>
+        </form>
+      </details>
+      <div id="room-list"></div>
+
+      <h3 class="section-head" data-i18n="c.dice_title">Dice duels</h3>
+      <p class="hint" data-i18n="c.dice_hint"></p>
+      <div id="dice-list"></div>
+
+      <h3 class="section-head" data-i18n="c.rules_title">Stakes</h3>
+      <p class="hint" data-i18n="c.rules_hint"></p>
+      <div id="rule-list"></div>
+
+      <h3 class="section-head" data-i18n="c.events_title">Arena events</h3>
+      <p class="hint" data-i18n="c.events_hint"></p>
+      <details class="add-form">
+        <summary data-i18n="c.add_event">Add an event</summary>
+        <form id="event-form" class="panel form-grid">
+          <label><span data-i18n="f.title">Title</span> <input name="title" required maxlength="120"></label>
+          <label><span data-i18n="f.target">Who it's for</span> <select name="target" id="event-target"></select></label>
+          <label><span data-i18n="f.sips">Sips</span> <input name="sips" type="number" min="0" max="3" value="1"></label>
+          <label class="wide"><span data-i18n="f.text">Text</span>
+            <textarea name="text" rows="2" required minlength="3" maxlength="600" data-i18n-placeholder="f.event_placeholder"></textarea></label>
+          <div class="wide actions"><button type="submit" class="primary" data-i18n="c.add">Add</button></div>
+        </form>
+      </details>
       <div id="event-list"></div>
     </section>
 
@@ -92,13 +115,18 @@
           </select></label>
         <label class="wide"><span data-i18n="ng.mode">Mode</span>
           <select name="mode" id="mode-select">
-            <option value="classic" data-i18n="ng.mode_classic">Classic</option>
             <option value="party" data-i18n="ng.mode_party">Party</option>
+            <option value="classic" data-i18n="ng.mode_classic">Classic</option>
           </select></label>
         <fieldset id="party-settings" class="wide form-grid" hidden>
           <legend data-i18n="ng.party_rules">Party rules</legend>
-          <label><span data-i18n="ng.gamemaker">Gamemaker</span> <select name="ai_provider" id="provider-select"></select></label>
-          <label><span data-i18n="ng.target_days">Planned length (days)</span> <input name="target_days" type="number" min="2" max="15" value="5"></label>
+          <label><span data-i18n="ng.pace">Length</span>
+            <select name="pace" id="pace-select">
+              <option value="short" data-i18n="pace.short">Short</option>
+              <option value="normal" data-i18n="pace.normal" selected>Normal</option>
+              <option value="long" data-i18n="pace.long">Long</option>
+            </select>
+            <span class="hint" id="pace-estimate"></span></label>
           <label><span data-i18n="ng.max_shots">Max shots per player</span> <input name="max_shots" type="number" min="0" max="10" value="3"></label>
           <label><span data-i18n="ng.max_sips">Max sips per player, then water</span> <input name="max_sips" type="number" min="0" max="100" value="30"></label>
           <label class="wide check"><input type="checkbox" name="players_are_adults"> <span data-i18n="ng.adults">All players are of legal drinking age</span></label>
@@ -125,8 +153,8 @@
             <p id="game-status" class="status"></p>
           </div>
           <div class="advance">
+            <button id="parade-btn" type="button" data-i18n="g.parade" hidden>Parade of tributes</button>
             <button id="advance-btn" class="primary"></button>
-            <p id="busy" class="busy" hidden></p>
           </div>
         </div>
         <div class="game-grid">
@@ -147,6 +175,33 @@
       <div id="fallen-portrait" class="portrait"></div>
       <p id="fallen-name" class="fallen-name"></p>
       <p id="fallen-cause" class="fallen-cause"></p>
+    </div>
+  </div>
+
+  <!-- The parade of tributes: one card per tribute, bio read out loud -->
+  <div id="parade" class="parade" role="dialog" aria-modal="true" aria-labelledby="parade-name" hidden>
+    <div class="parade-inner">
+      <p id="parade-counter" class="parade-counter"></p>
+      <div class="parade-card">
+        <div id="parade-portrait" class="portrait"></div>
+        <div class="parade-body">
+          <h2 id="parade-name" class="parade-name"></h2>
+          <p id="parade-facts" class="parade-facts"></p>
+          <p id="parade-bio" class="parade-bio"></p>
+          <div class="parade-sheet">
+            <div><h3 data-i18n="pa.stats">Stats</h3><dl id="parade-stats" class="stat-bars"></dl></div>
+            <div><h3 data-i18n="pa.skills">Skills</h3><p id="parade-skills" class="chips"></p></div>
+          </div>
+        </div>
+      </div>
+      <p id="parade-voice-note" class="hint" hidden></p>
+      <div class="parade-controls">
+        <button id="parade-skip" type="button" data-i18n="pa.skip">Skip the parade</button>
+        <button id="parade-voice" type="button" aria-pressed="true"></button>
+        <span class="spacer"></span>
+        <button id="parade-prev" type="button" data-i18n="pa.prev">Back</button>
+        <button id="parade-next" type="button" class="primary"></button>
+      </div>
     </div>
   </div>
 

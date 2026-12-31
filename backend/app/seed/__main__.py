@@ -1,14 +1,20 @@
-"""Idempotent seed: `python -m app.seed`. Inserts missing arenas by name; never overwrites."""
+"""Idempotent seed: `python -m app.seed`. Inserts missing arenas and built-in party content;
+never overwrites, so your edits and on/off switches survive restarts."""
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db import SessionLocal
-from app.models import Arena, EventTemplate, PartyTask
-from app.schemas.content import EventTemplateIn
+from app.models import Arena, ArenaEvent, DrinkRule, DuelGame
+from app.schemas.content import ArenaEventIn, DrinkRuleIn, DuelGameIn
 from app.seed.arenas import ARENAS
-from app.seed.events import EVENTS, TASKS
-from app.seed.events_uk import TASKS_UK, translate_event
+from app.seed.duels import ARENA_EVENTS, DICE_DUELS, DRINK_RULES, ROOM_GAMES
+
+CONTENT = (
+    (DuelGame, DuelGameIn, ROOM_GAMES + DICE_DUELS),
+    (DrinkRule, DrinkRuleIn, DRINK_RULES),
+    (ArenaEvent, ArenaEventIn, ARENA_EVENTS),
+)
 
 
 def seed_arenas(session: Session) -> int:
@@ -22,31 +28,24 @@ def seed_arenas(session: Session) -> int:
     return added
 
 
-def seed_content(session: Session) -> tuple[int, int]:
-    """Adds built-in events (by key + language) and party tasks (by text + language) that aren't
-    there yet, in English and Ukrainian. Never overwrites, so your edits and on/off switches
-    survive restarts."""
-    existing = set(session.execute(select(EventTemplate.key, EventTemplate.lang)).tuples())
-    events = 0
-    for lang, items in (("en", EVENTS), ("uk", [translate_event(e) for e in EVENTS])):
-        for data in items:
-            if (data["key"], lang) not in existing:
-                valid = EventTemplateIn.model_validate({**data, "lang": lang})  # fail loudly on a broken event
-                session.add(EventTemplate(**valid.model_dump(), custom=False))
-                events += 1
-    texts = set(session.execute(select(PartyTask.text, PartyTask.lang)).tuples())
-    tasks = 0
-    for lang, items in (("en", TASKS), ("uk", TASKS_UK)):
-        for data in items:
-            if (data["text"], lang) not in texts:
-                session.add(PartyTask(custom=False, lang=lang, **{"needs_opponent": False, "sips": 1, **data}))
-                tasks += 1
+def seed_content(session: Session) -> dict[str, int]:
+    """Adds built-in rows (by key + language) that aren't there yet. Returns how many per table."""
+    added = {}
+    for model, schema, rows in CONTENT:
+        existing = set(session.execute(select(model.key, model.lang)).all())
+        n = 0
+        for data in rows:
+            if (data["key"], data["lang"]) not in existing:
+                valid = schema.model_validate(data)  # fail loudly on a broken built-in row
+                session.add(model(**valid.model_dump(), custom=False))
+                n += 1
+        added[model.__tablename__] = n
     session.commit()
-    return events, tasks
+    return added
 
 
 if __name__ == "__main__":
     with SessionLocal() as s:
         print(f"Seeded {seed_arenas(s)} new arena(s).")
-        events, tasks = seed_content(s)
-        print(f"Seeded {events} new event(s) and {tasks} new party task(s).")
+        for table, n in seed_content(s).items():
+            print(f"Seeded {n} new row(s) into {table}.")

@@ -1,10 +1,11 @@
-// Bare-minimum UI: plain JS, no build step. Talks to the backend through /api (nginx proxy).
+// Plain JS, no build step. Talks to the backend through /api (nginx proxy).
 // Interface texts come from i18n.js; game texts arrive from the server in each game's language.
 
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const t = (key, vars) => I18N.t(key, vars);
 const plural = (n, unit) => I18N.plural(n, unit);
+const reduceMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 let currentGameId = null;
 let currentTab = "tributes";
 
@@ -12,39 +13,39 @@ async function api(path, options = {}) {
   const res = await fetch(`/api${path}`, options);
   if (!res.ok) {
     let msg = `${res.status} ${res.statusText}`;
-    try { const body = await res.json(); msg = typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail); }
-    catch { if (res.status === 504) msg = t("g.timeout"); }
+    try {
+      const body = await res.json();
+      msg = typeof body.detail === "string" ? body.detail
+        : Array.isArray(body.detail) ? body.detail.map((d) => String(d.msg).replace(/^Value error, /, "")).join("; ")
+        : JSON.stringify(body.detail);
+    } catch {}
     throw new Error(I18N.serverError(msg));
   }
   return res.status === 204 ? null : res.json();
 }
-const postJson = (path, body) => api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+const sendJson = (method, path, body) =>
+  api(path, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+const postJson = (path, body) => sendJson("POST", path, body);
 
 function showError(err) {
   const el = $("#error");
   el.textContent = err ? err.message : "";
   el.hidden = !err;
+  if (err) el.scrollIntoView({ block: "nearest", behavior: reduceMotion() ? "auto" : "smooth" });
 }
 async function run(fn) { try { showError(null); await fn(); } catch (e) { showError(e); } }
 
-// Gamemaker calls can take a few seconds: block double clicks and show it's working.
+// Block double clicks while the server works; on an error, re-render so the right buttons come back.
+let working = false;
 async function busy(fn) {
-  const el = $("#busy");
-  const started = Date.now();
-  const tick = () => {
-    const s = Math.round((Date.now() - started) / 1000);
-    el.textContent = s < 3 ? t("g.deciding") : s < 25 ? t("g.deciding_s", { s }) : t("g.still", { s });
-  };
-  tick();
-  const timer = setInterval(tick, 1000);
-  el.hidden = false;
+  if (working) return;
+  working = true;
   document.querySelectorAll("#game-view button").forEach((b) => (b.disabled = true));
   try { await fn(); }
-  catch (e) { await renderGame().catch(() => {}); throw e; }  // re-enable the right buttons, then show the error
-  finally { clearInterval(timer); el.hidden = true; }
+  catch (e) { await renderGame().catch(() => {}); throw e; }
+  finally { working = false; }
 }
 
-// ---- AI providers ----------------------------------------------------------
 let aiStatus = null;
 async function loadAi() {
   if (!aiStatus) aiStatus = await api("/ai");
@@ -63,7 +64,7 @@ async function showTab(tab) {
     b.dataset.tab === tab ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
   if (tab === "tributes") await loadTributes();
   if (tab === "arenas") await loadArenas();
-  if (tab === "events") await loadEvents();
+  if (tab === "events") await loadContent();
   if (tab === "new-game") await loadNewGame();
   if (tab === "games") await loadGames();
 }
@@ -143,68 +144,127 @@ async function loadArenas() {
       <td>${esc(a.hazards.map((h) => I18N.hazard(h)).join(", "))}</td><td>${esc(a.features.map((f) => I18N.feature(f)).join(", "))}</td></tr>`).join("")}</table>`;
 }
 
-// ---- events and party tasks --------------------------------------------------
-const TASK_KINDS = ["challenge", "dare", "toast"];
+// ---- duels, stakes and arena events (the content database) ---------------------
+const CATEGORIES = ["physical", "mind", "social", "luck", "drinking", "talent"];
+const FORM_TARGETS = ["none", "alive", "all", "random", "tallest", "youngest", "oldest", "lowest_hp", "last_loser"];
+const SINGLE_TARGETS = new Set(["random", "lowest_hp", "highest_hp", "most_wins", "last_loser", "last_winner",
+  "drunkest", "soberest", "tallest", "shortest", "oldest", "youngest"]);
 let contentLangTouched = false;
 
-async function loadEvents() {
-  if (!contentLangTouched) $("#content-lang").value = I18N.lang;
-  const lang = $("#content-lang").value;
-  const [tasks, events] = await Promise.all([api(`/content/tasks?lang=${lang}`), api(`/content/events?lang=${lang}`)]);
-  $("#task-list").innerHTML = TASK_KINDS.map((kind) => {
-    const rows = tasks.filter((x) => x.kind === kind);
-    return `<h3>${t(`kinds.${kind}`)} <span class="hint">${t("ev.on_count", { on: rows.filter((x) => x.enabled).length, total: rows.length })}</span></h3>
-      <table>${rows.map((x) => `<tr class="${x.enabled ? "" : "off"}">
-        <td>${esc(x.text)}${x.needs_opponent ? ` <span class="hint">${t("ev.vs")}</span>` : ""}
-          ${kind === "toast" ? `<span class="hint">${t("ev.each", { sips: plural(x.sips, "sip") })}</span>` : ""}
-          ${x.custom ? `<span class="hint">${t("ev.yours")}</span>` : ""}</td>
-        <td class="row-actions"><label class="check"><input type="checkbox" data-task="${x.id}" ${x.enabled ? "checked" : ""}> ${t("ev.on")}</label>
-          ${x.custom ? `<button data-task-delete="${x.id}">${t("btn.delete")}</button>` : ""}</td></tr>`).join("")}</table>`;
-  }).join("");
-  $("#event-list").innerHTML = `<p class="hint">${t("ev.events_on", { on: events.filter((e) => e.enabled).length, total: events.length })}</p>
-    <table><tr><th>${t("th.event")}</th><th>${t("th.when")}</th><th>${t("th.options")}</th><th></th></tr>
-    ${events.map((e) => `<tr class="${e.enabled ? "" : "off"}">
-      <td><strong>${esc(e.title)}</strong>${e.custom ? ` <span class="hint">${t("ev.yours")}</span>` : ""}<span class="hint">${esc(e.prompt)}</span></td>
-      <td>${t(`phase.${e.phase}`)}${e.terrains.length ? `<span class="hint">${esc(e.terrains.map((x) => I18N.terrain(x)).join(", "))}</span>` : ""}
-        ${e.other !== "none" ? `<span class="hint">${t(`other.${e.other}`)}</span>` : ""}
-        <span class="hint">${t(`danger.${e.deadliness}`)}</span></td>
-      <td>${e.options.map((o) => esc(o.label)).join("<br>")}</td>
-      <td class="row-actions"><label class="check"><input type="checkbox" data-event="${e.id}" ${e.enabled ? "checked" : ""}> ${t("ev.on")}</label>
-        ${e.custom ? `<button data-event-delete="${e.id}">${t("btn.delete")}</button>` : ""}</td></tr>`).join("")}</table>`;
-
-  const patch = (path, enabled) => api(path, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled }) });
-  document.querySelectorAll("[data-task]").forEach((c) => c.addEventListener("change", () =>
-    run(async () => { await patch(`/content/tasks/${c.dataset.task}`, c.checked); await loadEvents(); })));
-  document.querySelectorAll("[data-event]").forEach((c) => c.addEventListener("change", () =>
-    run(async () => { await patch(`/content/events/${c.dataset.event}`, c.checked); await loadEvents(); })));
-  document.querySelectorAll("[data-task-delete]").forEach((b) => b.addEventListener("click", () =>
-    run(async () => { await api(`/content/tasks/${b.dataset.taskDelete}`, { method: "DELETE" }); await loadEvents(); })));
-  document.querySelectorAll("[data-event-delete]").forEach((b) => b.addEventListener("click", () =>
-    run(async () => { await api(`/content/events/${b.dataset.eventDelete}`, { method: "DELETE" }); await loadEvents(); })));
+const drinkText = (sips, shots = 0) => [shots && plural(shots, "shot"), sips && plural(sips, "sip")].filter(Boolean).join(" + ");
+// Before a duel nobody knows who wins: show {winner}/{loser} as words, capitalised at the start.
+function roleText(text, names = {}) {
+  const out = String(text || "")
+    .replaceAll("{winner}", names.winner ?? (I18N.lang === "uk" ? "переможець" : "the winner"))
+    .replaceAll("{loser}", names.loser ?? (I18N.lang === "uk" ? "програвший" : "the loser"))
+    .replaceAll("{a}", names.a ?? "A").replaceAll("{b}", names.b ?? "B")
+    .replaceAll("{name}", names.name ?? (I18N.lang === "uk" ? "(ім'я)" : "(name)"));
+  return out.charAt(0).toUpperCase() + out.slice(1);
 }
 
-$("#content-lang").addEventListener("change", () => { contentLangTouched = true; run(loadEvents); });
+function toggleCell(kind, x) {
+  return `<td class="row-actions"><label class="check"><input type="checkbox" data-toggle="${kind}" data-id="${x.id}" ${x.enabled ? "checked" : ""}> ${t("c.on")}</label>
+    ${x.custom ? `<button data-remove="${kind}" data-id="${x.id}">${t("btn.delete")}</button>` : ""}</td>`;
+}
+const countLine = (rows) => `<span class="hint">${t("c.on_count", { on: rows.filter((x) => x.enabled).length, total: rows.length })}</span>`;
+const mine = (x) => (x.custom ? ` <span class="tag">${t("c.yours")}</span>` : "");
+const fromDay = (x) => (x.min_day > 1 ? ` <span class="hint inline">${t("c.from_day", { n: x.min_day })}</span>` : "");
 
-$("#task-form").addEventListener("submit", (e) => {
+function ruleSummary(r) {
+  const parts = [t("sum.loser", { drink: drinkText(r.loser_sips, r.loser_shots) })];
+  if (r.winner_sips) parts.push(t("sum.winner", { drink: drinkText(r.winner_sips) }));
+  if (r.others_sips) parts.push(t("sum.others", { drink: drinkText(r.others_sips) }));
+  if (r.give_sips) parts.push(t("sum.give", { sips: plural(r.give_sips, "sip") }));
+  return parts.join("; ");
+}
+
+function eventSummary(e) {
+  const parts = [t(`target.${e.target}`).replace(/ \(\{name\}.*\)$/, "").replace(" ({name})", "")];
+  if (e.sips || e.shots) parts.push(drinkText(e.sips, e.shots));
+  if (e.hp) parts.push(t("sum.hp", { hp: e.hp > 0 ? `+${e.hp}` : `−${-e.hp}` }));
+  if (e.others_sips) parts.push(t("sum.others", { drink: drinkText(e.others_sips) }));
+  return `${t(`phase.${e.phase}`)}. ${parts.join(", ")}`;
+}
+
+async function loadContent() {
+  if (!contentLangTouched) $("#content-lang").value = I18N.lang;
+  const lang = $("#content-lang").value;
+  const [games, rules, events] = await Promise.all([
+    api(`/content/duel-games?lang=${lang}`), api(`/content/drink-rules?lang=${lang}`), api(`/content/arena-events?lang=${lang}`)]);
+  $("#room-category").innerHTML = CATEGORIES.map((c) => `<option value="${c}">${t(`cat.${c}`)}</option>`).join("");
+  $("#event-target").innerHTML = FORM_TARGETS.map((x) => `<option value="${x}">${esc(t(`target.${x}`))}</option>`).join("");
+
+  const room = games.filter((g) => g.kind === "room");
+  $("#room-list").innerHTML = CATEGORIES.map((cat) => {
+    const rows = room.filter((g) => g.category === cat);
+    if (!rows.length) return "";
+    return `<h4 class="group-head">${t(`cat.${cat}`)} ${countLine(rows)}</h4>
+      <table class="content-table">${rows.map((g) => `<tr class="${g.enabled ? "" : "off"}">
+        <td><strong>${esc(g.title)}</strong>${mine(g)}${fromDay(g)}<span class="hint">${esc(roleText(g.text))}</span>
+          ${g.both_sips ? `<span class="hint">${t("c.both_sips", { drink: plural(g.both_sips, "sip") })}</span>` : ""}</td>
+        ${toggleCell("duel-games", g)}</tr>`).join("")}</table>`;
+  }).join("");
+
+  const dice = games.filter((g) => g.kind === "dice");
+  $("#dice-list").innerHTML = `<p>${countLine(dice)}</p><table class="content-table">${dice.map((g) => `<tr class="${g.enabled ? "" : "off"}">
+      <td><strong>${esc(g.title)}</strong>${mine(g)}<span class="hint">${esc(roleText(g.text))}</span></td>
+      <td class="meta-cell">${esc(I18N.stat(g.stat))}${g.skills.length ? `<span class="hint">+3: ${esc(g.skills.map((s) => I18N.skill(s)).join(", "))}</span>` : ""}
+        ${g.terrains.length ? `<span class="hint">${esc(g.terrains.map((x) => I18N.terrain(x)).join(", "))}</span>` : ""}</td>
+      ${toggleCell("duel-games", g)}</tr>`).join("")}</table>`;
+
+  $("#rule-list").innerHTML = `<p>${countLine(rules)}</p><table class="content-table">${rules.map((r) => `<tr class="${r.enabled ? "" : "off"}">
+      <td><strong>${esc(r.title)}</strong>${mine(r)}${fromDay(r)}${r.note ? `<span class="hint">${esc(roleText(r.note))}</span>` : ""}</td>
+      <td class="meta-cell">${esc(ruleSummary(r))}</td>${toggleCell("drink-rules", r)}</tr>`).join("")}</table>`;
+
+  $("#event-list").innerHTML = `<p>${countLine(events)}</p><table class="content-table">${events.map((e) => `<tr class="${e.enabled ? "" : "off"}">
+      <td><strong>${esc(e.title)}</strong>${mine(e)}${fromDay(e)}<span class="hint">${esc(roleText(e.text))}</span></td>
+      <td class="meta-cell">${esc(eventSummary(e))}${e.terrains.length ? `<span class="hint">${esc(e.terrains.map((x) => I18N.terrain(x)).join(", "))}</span>` : ""}</td>
+      ${toggleCell("arena-events", e)}</tr>`).join("")}</table>`;
+
+  document.querySelectorAll("[data-toggle]").forEach((c) => c.addEventListener("change", () => run(async () => {
+    await sendJson("PATCH", `/content/${c.dataset.toggle}/${c.dataset.id}`, { enabled: c.checked });
+    c.closest("tr").classList.toggle("off", !c.checked);
+  })));
+  document.querySelectorAll("[data-remove]").forEach((b) => b.addEventListener("click", () => run(async () => {
+    await api(`/content/${b.dataset.remove}/${b.dataset.id}`, { method: "DELETE" });
+    await loadContent();
+  })));
+}
+
+$("#content-lang").addEventListener("change", () => { contentLangTouched = true; run(loadContent); });
+const newKey = (prefix) => `${prefix}_${Date.now().toString(36)}`;
+
+$("#room-form").addEventListener("submit", (e) => {
   e.preventDefault();
   run(async () => {
-    const form = new FormData(e.target);
-    await postJson("/content/tasks", { lang: $("#content-lang").value, kind: form.get("kind"), text: form.get("text"),
-      needs_opponent: form.get("needs_opponent") === "on", sips: Number(form.get("sips") || 1) });
+    const f = new FormData(e.target);
+    await postJson("/content/duel-games", { key: newKey("my_game"), lang: $("#content-lang").value, kind: "room",
+      category: f.get("category"), title: f.get("title"), text: f.get("text"), both_sips: Number(f.get("both_sips") || 0) });
     e.target.reset();
-    await loadEvents();
+    await loadContent();
+  });
+});
+
+$("#event-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  run(async () => {
+    const f = new FormData(e.target);
+    const target = f.get("target");
+    let text = f.get("text");
+    if (SINGLE_TARGETS.has(target) && !text.includes("{name}")) text = `{name}: ${text}`;  // say who it is
+    await postJson("/content/arena-events", { key: newKey("my_event"), lang: $("#content-lang").value, title: f.get("title"),
+      text, target, sips: target === "none" ? 0 : Number(f.get("sips") || 0) });
+    e.target.reset();
+    await loadContent();
   });
 });
 
 // ---- new game --------------------------------------------------------------
 const MAX_TRIBUTES = 12;
+const PACE_FACTOR = { short: 2.15, normal: 2.5, long: 2.95 };  // duels per player, from simulated games
 
 async function loadNewGame() {
-  const [arenas, tributes, ai] = await Promise.all([api("/arenas"), api("/tributes"), loadAi()]);
-  const ready = ai.providers.filter((p) => p.configured);
-  $("#provider-select").innerHTML = ai.providers.map((p) =>
-    `<option value="${p.id}" ${p.configured ? "" : "disabled"}>${esc(p.id === "builtin" ? t("provider.builtin") : p.label)}${p.configured ? "" : t("ng.no_key")}</option>`).join("");
-  if (ready.length) $("#provider-select").value = ready[0].id;
+  const [arenas, tributes] = await Promise.all([api("/arenas"), api("/tributes")]);
   $("#arena-select").innerHTML = arenas.map((a) => `<option value="${a.id}">${esc(I18N.arenaName(a.name))}</option>`).join("");
   $("#locale-select").value = I18N.lang;
   if (!$("#game-name").value || ["The Games", "Ігри"].includes($("#game-name").value)) $("#game-name").value = t("ng.default_name");
@@ -227,12 +287,15 @@ function updateMode() {
   document.querySelectorAll(".classic-only").forEach((el) => (el.hidden = party));
 }
 $("#mode-select").addEventListener("change", updateMode);
+$("#pace-select").addEventListener("change", updateEntryCount);
 
 function updateEntryCount() {
   const boxes = [...document.querySelectorAll("#entry-table input[name=enter]")];
   const n = boxes.filter((c) => c.checked).length;
   boxes.forEach((c) => (c.disabled = !c.checked && n >= MAX_TRIBUTES));  // can't pick a 13th
   $("#entry-count").textContent = t("ng.selected", { n, max: MAX_TRIBUTES });
+  const duels = n <= 2 ? 1 : Math.round(n * PACE_FACTOR[$("#pace-select").value]);
+  $("#pace-estimate").textContent = n >= 2 ? t("ng.estimate", { duels: plural(duels, "duel"), n }) : "";
 }
 
 $("#game-form").addEventListener("submit", (e) => {
@@ -253,8 +316,7 @@ $("#game-form").addEventListener("submit", (e) => {
     };
     if (mode === "party") {
       Object.assign(body, {
-        ai_provider: form.get("ai_provider") || undefined,
-        target_days: Number(form.get("target_days")),
+        pace: form.get("pace"),
         max_shots: Number(form.get("max_shots")),
         max_sips: Number(form.get("max_sips")),
         players_are_adults: form.get("players_are_adults") === "on",
@@ -263,13 +325,18 @@ $("#game-form").addEventListener("submit", (e) => {
     const game = await postJson("/games", body);
     currentGameId = game.id;
     await showTab("games");
+    if (game.mode === "party") openParade(game);  // meet the tributes first
   });
 });
 
 // ---- games -----------------------------------------------------------------
 const seenEvents = {};  // game id -> last event id shown, so sounds only play for what just happened
+const animated = new Set();  // result stages already animated (dice, HP bars)
+let currentGame = null;
 const initials = (name) => (name || "?").trim().split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
-const portrait = (p) => `<div class="portrait">${p?.photo_url ? `<img src="${esc(p.photo_url)}" alt="">` : esc(initials(p?.name))}</div>`;
+const portrait = (p, extra = "") => `<div class="${`portrait ${extra}`.trim()}">${p?.photo_url ? `<img src="${esc(p.photo_url)}" alt="">` : esc(initials(p?.name))}</div>`;
+const record = (game, p) => game.plan?.record?.[p.id] ?? { w: 0, l: 0 };
+const recordText = (game, p) => { const r = record(game, p); return `${plural(r.w, "win")}, ${plural(r.l, "loss")}`; };
 
 async function loadGames() {
   const games = await api("/games");
@@ -284,59 +351,29 @@ async function loadGames() {
 
 async function renderGame() {
   const [game, events] = await Promise.all([api(`/games/${currentGameId}`), api(`/games/${currentGameId}/events`)]);
+  currentGame = game;
   const party = game.mode === "party";
   const byId = Object.fromEntries(game.participants.map((p) => [p.id, p]));
   const alive = game.participants.filter((p) => p.alive);
   $("#game-view").hidden = false;
 
   $("#game-title").textContent = `${game.name}, ${I18N.arenaName(game.arena.name)}`;
-  const when = game.turn ? t(game.phase === "night" ? "g.night" : "g.day", { day: game.day }) : t("g.waiting_start");
-  const extra = party ? t("g.gamemaker", { name: reader(game.ai_provider) })
-    + t("g.limits", { shots: plural(game.max_shots, "shot"), sips: plural(game.max_sips, "sip") }) : "";
+  const when = game.day ? t(game.phase === "night" ? "g.night" : "g.day", { day: game.day }) : t("g.waiting_start");
+  const extra = party ? t("g.limits", { shots: plural(game.max_shots, "shot"), sips: plural(game.max_sips, "sip") }) : "";
   $("#game-status").textContent = `${t(party ? "g.mode_party" : "g.mode_classic")} ${when} ${t("g.alive", { alive: alive.length, total: game.participants.length })}${extra}`;
+  $("#parade-btn").hidden = !party;
   const btn = $("#advance-btn");
+  btn.hidden = party;  // party games move on from the stage card itself
   btn.disabled = game.status !== "in_progress";
   btn.textContent = game.status === "finished" ? t("g.over") : game.turn ? t("g.advance") : t("g.begin");
 
-  // cards waiting for an answer
-  const urgency = { escape: 0, judge: 1, event: 2 };  // fates first: the doomed player must see theirs
-  const pending = [...game.pending_choices].sort((a, b) => (urgency[a.kind] ?? 3) - (urgency[b.kind] ?? 3) || a.id - b.id);
-  const kindLabel = { escape: t("g.kind_escape"), judge: t("g.kind_judge") };
-  const cards = pending.map((c) => `<article class="choice ${esc(c.kind)}">
-      ${kindLabel[c.kind] ? `<span class="kind">${kindLabel[c.kind]}</span>` : ""}
-      <span class="who">${esc(byId[c.participant_id]?.name)}</span>
-      <p class="prompt">${esc(c.prompt)}</p>
-      <div class="options">${c.options.map((o) =>
-        `<button data-choice="${c.id}" data-option="${esc(o.key)}">${esc(o.label)}</button>`).join("")}</div>
-    </article>`).join("");
-  $("#choices").innerHTML = cards || (game.status === "finished" ? victorPanel(game, party)
-    : game.turn ? `<p class="waiting">${t("g.all_answered")}</p>` : "");
-  document.querySelectorAll("[data-choice]").forEach((b) =>
-    b.addEventListener("click", () => run(() => busy(async () => {
-      await postJson(`/games/${currentGameId}/choices/${b.dataset.choice}`, { option: b.dataset.option });
-      await loadGames();
-    }))));
+  if (party) renderStage(game, byId);
+  else renderChoices(game, byId);
+  renderRoster(game, party);
+  const hint = document.querySelector(`[data-game="${game.id}"] + .hint`);
+  if (hint) hint.textContent = (game.status === "finished" ? t("games.finished") : t("games.day", { n: game.day })) + (party ? t("games.party") : "");
+  $("#sky").hidden = party;  // party games show the fallen on the night card and in the roster
 
-  // roster: the living first, then the fallen by placement
-  const order = [...game.participants].sort((a, b) => (b.alive - a.alive) || ((a.placement ?? 0) - (b.placement ?? 0)));
-  $("#roster").innerHTML = order.map((p) => {
-    const victor = p.placement === 1;
-    const facts = [];
-    if (party) facts.push(p.sober ? t("g.sober") : `${plural(p.shots, "shot")}, ${plural(p.sips, "sip")}`);
-    if (p.kills) facts.push(plural(p.kills, "kill"));
-    if (!p.alive && p.death_cause) facts.push(p.death_cause);
-    else if (p.inventory.length) facts.push(p.inventory.map((i) => I18N.item(i)).join(", "));
-    return `<div class="token ${p.alive ? "" : "dead"} ${victor ? "victor" : ""}">
-      ${portrait(p)}
-      <div>
-        <div class="name"><span>${esc(p.name)}</span><span class="meta">${victor ? t("g.victor") : p.alive ? `${p.health} HP` : `#${p.placement ?? "?"}`}</span></div>
-        <div class="bar"><i style="width:${Math.max(0, p.health)}%" class="${p.health < 35 ? "low" : ""}"></i></div>
-        <div class="meta">${esc(facts.join(". "))}</div>
-      </div>
-    </div>`;
-  }).join("");
-
-  // the sky
   const fallen = game.participants.filter((p) => !p.alive).sort((a, b) => (b.placement ?? 0) - (a.placement ?? 0));
   $("#sky").innerHTML = fallen.length
     ? fallen.map((p) => `<figure>${portrait(p)}<figcaption>${esc(p.name)}</figcaption></figure>`).join("")
@@ -349,19 +386,244 @@ async function renderGame() {
   announce(game, events, byId);
 }
 
-function victorPanel(game, party) {
+function renderChoices(game, byId) {
+  const cards = game.pending_choices.map((c) => `<article class="choice">
+      <span class="who">${esc(byId[c.participant_id]?.name)}</span>
+      <p class="prompt">${esc(c.prompt)}</p>
+      <div class="options">${c.options.map((o) =>
+        `<button data-choice="${c.id}" data-option="${esc(o.key)}">${esc(o.label)}</button>`).join("")}</div>
+    </article>`).join("");
+  $("#choices").innerHTML = cards || (game.status === "finished" ? victorPanel(game)
+    : game.turn ? `<p class="waiting">${t("g.all_answered")}</p>` : "");
+  bindChoiceButtons();
+}
+
+function bindChoiceButtons() {
+  document.querySelectorAll("[data-choice]").forEach((b) =>
+    b.addEventListener("click", () => run(() => busy(async () => {
+      if (b.dataset.option === "roll") Sound.play("dice");
+      await postJson(`/games/${currentGameId}/choices/${b.dataset.choice}`, { option: b.dataset.option });
+      await renderGame();
+    }))));
+}
+
+function renderRoster(game, party) {
+  const order = [...game.participants].sort((a, b) => (b.alive - a.alive) || ((a.placement ?? 0) - (b.placement ?? 0)));
+  $("#roster").innerHTML = order.map((p) => {
+    const victor = p.placement === 1;
+    const facts = [];
+    if (party) {
+      facts.push(recordText(game, p));
+      facts.push(p.sober ? t("g.sober") : drinkText(p.sips, p.shots) || plural(0, "sip"));
+    }
+    if (p.kills && !party) facts.push(plural(p.kills, "kill"));
+    if (!p.alive && p.death_cause) facts.push(p.death_cause);
+    else if (!party && p.inventory.length) facts.push(p.inventory.map((i) => I18N.item(i)).join(", "));
+    return `<div class="token ${p.alive ? "" : "dead"} ${victor ? "victor" : ""}">
+      ${portrait(p)}
+      <div>
+        <div class="name"><span>${esc(p.name)}</span><span class="meta">${victor ? t("g.victor") : p.alive ? `${p.health} HP` : `#${p.placement ?? "?"}`}</span></div>
+        <div class="bar"><i style="width:${Math.max(0, p.health)}%" class="${p.health < 35 ? "low" : ""}"></i></div>
+        <div class="meta">${esc(facts.join(". "))}</div>
+      </div>
+    </div>`;
+  }).join("");
+}
+
+// ---- the party stage: one big card for the whole room ----------------------------
+const nextButton = (label = t("st.next")) => `<button class="primary stage-next" data-next>${esc(label)}</button>`;
+
+function eventBlock(ev, byId) {
+  if (!ev) return "";
+  const who = ev.target ? byId[ev.target] : null;
+  return `<section class="arena-event">
+    ${who ? portrait(who, "small") : ""}
+    <div><h4>${esc(ev.title)}</h4><p>${esc(ev.text)}</p>
+    ${ev.lines?.length ? `<ul class="lines">${ev.lines.map((l) => `<li>${esc(l)}</li>`).join("")}</ul>` : ""}</div>
+  </section>`;
+}
+
+function stakeLine(rule, names) {
+  const parts = [t("st.loser_drinks", { drink: drinkText(rule.loser_sips, rule.loser_shots) })];
+  if (rule.winner_sips) parts.push(t("st.winner_drinks", { drink: drinkText(rule.winner_sips) }));
+  if (rule.others_sips) parts.push(t("st.others_drink", { drink: drinkText(rule.others_sips) }));
+  if (rule.give_sips) parts.push(t("st.give", { sips: plural(rule.give_sips, "sip") }));
+  const text = parts.join("; ");
+  return `<p class="stake-drinks"><strong>${esc(rule.title)}:</strong> ${esc(text.charAt(0).toUpperCase() + text.slice(1))}.</p>
+    ${rule.note ? `<p class="stake-note">${esc(roleText(rule.note, names))}</p>` : ""}`;
+}
+
+function kindLabel(g) {
+  return g.kind === "dice" ? t("st.kind_dice") : t(`card.${g.category}`);
+}
+
+function fighter(game, p, { cls = "", hp = p.health, badge = "", die = null } = {}) {
+  return `<figure class="fighter ${cls}">
+    ${portrait(p)}
+    <figcaption>
+      <span class="fighter-name">${esc(p.name)}</span>
+      ${badge ? `<span class="badge">${esc(badge)}</span>` : ""}
+      <span class="bar big"><i data-hp-to="${Math.max(0, p.health)}" style="width:${Math.max(0, hp)}%" class="${p.health < 35 ? "low" : ""}"></i></span>
+      <span class="meta"><span data-hp-label>${Math.max(0, p.health)}</span> HP. ${esc(recordText(game, p))}</span>
+      ${die || ""}
+    </figcaption>
+  </figure>`;
+}
+
+function renderStage(game, byId) {
+  const st = game.stage;
+  const el = $("#choices");
+  if (!st) {
+    el.innerHTML = `<article class="stage start">
+      <h3 class="stage-title">${t("st.start_title")}</h3>
+      <p class="stage-text">${t("st.start_text")}</p>
+      <div class="faces">${game.participants.map((p) => portrait(p, "small")).join("")}</div>
+      <div class="stage-actions"><button class="primary" data-parade>${t("st.parade")}</button>
+        <button data-next>${t("st.skip_parade")}</button></div></article>`;
+  } else if (st.type === "day") {
+    el.innerHTML = `<article class="stage day">
+      <h3 class="stage-title">${t("st.day", { day: st.day })}</h3>
+      <p class="stage-text">${t("st.day_text", { hp: st.damage })}</p>
+      ${eventBlock(st.event, byId)}
+      <div class="stage-actions">${nextButton()}</div></article>`;
+  } else if (st.type === "night") {
+    const fallen = st.fallen.map((id) => byId[id]).filter(Boolean);
+    el.innerHTML = `<article class="stage night">
+      <h3 class="stage-title">${t("st.night", { day: st.day })}</h3>
+      ${fallen.length ? `<p class="stage-kind">${t("st.fallen_today")}</p>
+        <div class="faces fallen-faces">${fallen.map((p) => `<figure>${portrait(p)}<figcaption>${esc(p.name)}</figcaption></figure>`).join("")}</div>` : ""}
+      <ul class="lines">${st.lines.map((l) => `<li>${esc(l)}</li>`).join("")}</ul>
+      ${eventBlock(st.event, byId)}
+      <div class="stage-actions">${nextButton()}</div></article>`;
+  } else if (st.type === "arena") {
+    el.innerHTML = `<article class="stage arena">
+      <p class="stage-kind">${t("st.event")}</p>
+      ${eventBlock(st.event, byId)}
+      <div class="stage-actions">${nextButton()}</div></article>`;
+  } else if (st.type === "duel") {
+    el.innerHTML = duelCard(game, st, byId);
+  } else if (st.type === "result") {
+    el.innerHTML = resultCard(game, st, byId) + (st.over ? victorPanel(game) : "");
+    animateResult(st);
+  }
+  keepStageInView(st);
+  el.querySelectorAll("[data-next]").forEach((b) => b.addEventListener("click", advanceGame));
+  el.querySelectorAll("[data-parade]").forEach((b) => b.addEventListener("click", () => openParade(game)));
+  bindChoiceButtons();
+}
+
+// On a TV the whole card should fit: bring it to the top when a new step starts.
+let lastStageKey = null;
+function keepStageInView(st) {
+  const key = st ? `${st.type}:${st.choice_id ?? st.day}:${currentGameId}` : null;
+  if (key === lastStageKey) return;
+  const first = lastStageKey === null;
+  lastStageKey = key;
+  const card = $("#choices .stage");
+  if (!card || first) return;
+  const r = card.getBoundingClientRect();
+  if (r.top < 0 || r.bottom > window.innerHeight) card.scrollIntoView({ block: "start", behavior: reduceMotion() ? "auto" : "smooth" });
+}
+
+function duelCard(game, st, byId) {
+  const a = byId[st.a], b = byId[st.b], g = st.game;
+  const names = { a: a.name, b: b.name };
+  const opts = Object.fromEntries(st.options.map((o) => [o.key, o]));
+  let actions;
+  if (g.kind === "room") {
+    actions = `<p class="who-won">${t("st.who_won")}</p>
+      <div class="winner-buttons">${["a", "b"].map((k) =>
+        `<button class="primary" data-choice="${st.choice_id}" data-option="${k}">${esc(opts[k].label)}</button>`).join("")}</div>`;
+  } else {
+    const skills = g.skills.length ? g.skills.map((s) => I18N.skill(s)).join(", ") : t("st.no_skills");
+    actions = `<p class="roll-info">${esc(t("st.roll", { stat: I18N.stat(g.stat), skills }))}</p>
+      <div class="stage-actions"><button class="primary roll" data-choice="${st.choice_id}" data-option="roll">${esc(opts.roll.label)}</button></div>`;
+  }
+  const swap = opts.swap ? `<button class="link" data-choice="${st.choice_id}" data-option="swap">${esc(t("st.swaps_left", { n: st.swaps_left }))}</button>` : "";
+  return `<article class="stage duel ${st.finale ? "finale" : ""}">
+    <p class="stage-kind">${esc(kindLabel(g))}</p>
+    ${st.finale ? `<p class="finale-banner">${t("st.finale")}</p>` : ""}
+    <div class="faceoff">${fighter(game, a)}<span class="vs">${t("st.vs")}</span>${fighter(game, b)}</div>
+    <h3 class="game-title">${esc(g.title)}</h3>
+    <p class="game-rules">${esc(g.text)}</p>
+    ${g.both_sips ? `<p class="stake-note">${esc(t("st.both_sips", { drink: plural(g.both_sips, "sip") }))}</p>` : ""}
+    <div class="stake">
+      <span class="stake-label">${t("st.stake")}</span>
+      ${st.finale ? "" : `<span class="stake-hp">${t("st.hp", { hp: st.damage })}</span>`}
+      <div>${stakeLine(st.rule, names)}</div>
+    </div>
+    ${actions}
+    <div class="stage-foot">${swap}<span class="hint inline keys">${t("st.keys")}</span></div>
+  </article>`;
+}
+
+function dieFace(roll, statKey) {
+  const skill = roll.skill ? t("st.roll_skill", { skill: roll.skill }) : "";
+  return `<span class="die" data-final="${roll.die}">${roll.die}</span>
+    <span class="roll-total">${roll.total}</span>
+    <span class="meta">${esc(t("st.roll_line", { die: roll.die, stat: I18N.stat(statKey), sv: roll.stat, skill }))}</span>`;
+}
+
+function resultCard(game, st, byId) {
+  const g = st.game;
+  const winner = byId[st.winner], loser = byId[st.loser];
+  const first = byId[st.a], second = byId[st.b];
+  const side = (p) => {
+    const won = p.id === winner.id;
+    const die = st.rolls ? dieFace(st.rolls[p.id], g.stat) : null;
+    return fighter(game, p, { cls: won ? "won" : st.died ? "lost dead" : "lost", die,
+      badge: won ? t("st.wins") : st.died ? t("st.dies") : t("st.hp", { hp: st.damage }),
+      hp: won || animated.has(st.choice_id) ? p.health : st.hp_before });
+  };
+  return `<article class="stage result ${st.died ? "died" : ""}">
+    <p class="stage-kind">${esc(g.title)}</p>
+    <div class="faceoff">${side(first)}<span class="vs">${t("st.vs")}</span>${side(second)}</div>
+    <p class="result-text">${esc(st.text)}</p>
+    ${st.crit ? `<p class="crit">${t("st.crit")}</p>` : ""}
+    ${st.drinks.length || st.give ? `<ul class="lines">${st.drinks.map((l) => `<li>${esc(l)}</li>`).join("")}${st.give ? `<li>${esc(st.give)}</li>` : ""}</ul>` : ""}
+    ${st.over ? "" : `<div class="stage-actions">${nextButton()}</div>`}
+  </article>`;
+}
+
+// The first time a result is shown: roll the dice faces, then drain the loser's HP bar.
+function animateResult(st) {
+  if (animated.has(st.choice_id)) return;
+  animated.add(st.choice_id);
+  const bars = [...document.querySelectorAll(".stage.result .fighter.lost .bar i")];
+  const drain = () => bars.forEach((bar) => { bar.style.width = `${bar.dataset.hpTo}%`; });
+  const dice = [...document.querySelectorAll(".stage.result .die")];
+  if (!dice.length || reduceMotion()) { requestAnimationFrame(() => requestAnimationFrame(drain)); return; }
+  const started = performance.now();
+  const spin = (now) => {
+    const done = now - started > 900;
+    dice.forEach((d) => { d.textContent = done ? d.dataset.final : 1 + Math.floor(Math.random() * 20); });
+    if (!done) requestAnimationFrame(spin);
+    else drain();
+  };
+  requestAnimationFrame(spin);
+}
+
+function advanceGame() {
+  return run(() => busy(async () => {
+    await api(`/games/${currentGameId}/advance`, { method: "POST" });
+    await renderGame();
+  }));
+}
+
+function victorPanel(game) {
+  const party = game.mode === "party";
   const victor = game.participants.find((p) => p.placement === 1);
   const head = victor
     ? `${portrait(victor)}<div><p class="victor-name">${esc(victor.name)}</p>
-       <p>${esc(t("v.victor_of", { game: game.name }))}${victor.kills ? esc(t("v.with_kills", { kills: plural(victor.kills, "kill") })) : ""}.</p></div>`
+       <p>${esc(t("v.victor_of", { game: game.name }))}${victor.kills && !party ? esc(t("v.with_kills", { kills: plural(victor.kills, "kill") })) : ""}.</p></div>`
     : `<div><p class="victor-name">${t("v.none")}</p><p>${t("v.none_text")}</p></div>`;
   if (!party) return `<section class="victor-panel">${head}</section>`;
-  const tab = [...game.participants].sort((a, b) => (b.shots * 3 + b.sips) - (a.shots * 3 + a.sips));
+  const tab = [...game.participants].sort((a, b) => (a.placement ?? 99) - (b.placement ?? 99));
   return `<section class="victor-panel">${head}</section>
     <h3>${t("v.tab")}</h3>
-    <table><tr><th>${t("th.player")}</th><th>${t("th.shots")}</th><th>${t("th.sips")}</th><th>${t("th.place")}</th></tr>
-    ${tab.map((p) => `<tr><td>${esc(p.name)}${p.sober ? ` <span class="hint">${t("g.sober")}</span>` : ""}</td>
-      <td class="num">${p.shots}</td><td class="num">${p.sips}</td><td class="num">${p.placement ?? "?"}</td></tr>`).join("")}</table>`;
+    <table><tr><th>${t("th.place")}</th><th>${t("th.player")}</th><th>${t("th.record")}</th><th>${t("th.shots")}</th><th>${t("th.sips")}</th></tr>
+    ${tab.map((p) => `<tr><td class="num">${p.placement ?? "?"}</td><td>${esc(p.name)}${p.sober ? ` <span class="hint inline">${t("g.sober")}</span>` : ""}</td>
+      <td>${esc(recordText(game, p))}</td><td class="num">${p.shots}</td><td class="num">${p.sips}</td></tr>`).join("")}</table>`;
 }
 
 // Sounds and the cannon moment, only for events that are new since the last render.
@@ -375,11 +637,13 @@ function announce(game, events, byId) {
   const deaths = fresh.filter((e) => e.kind === "death").map((e) => byId[e.participant_ids[0]]).filter(Boolean);
 
   if (kinds.has("system")) Sound.play(game.phase === "night" ? "night" : "gong");
-  if (kinds.has("fate") && !deaths.length) Sound.play("fate", 0.15);
-  if (kinds.has("escape")) Sound.play("escape", 0.1);
-  if (kinds.has("drink")) Sound.play("drink", 0.35);
-  if (deaths.length) queueFallen(deaths);
-  if (kinds.has("victory")) Sound.play("victory", deaths.length ? deaths.length * 2.8 + 0.4 : 0.3);
+  if (kinds.has("duel")) Sound.play("clash", 0.1);
+  if (kinds.has("hit")) Sound.play("hit", game.stage?.rolls ? 1.0 : 0.15);
+  if (kinds.has("arena")) Sound.play("escape", 0.2);
+  if (kinds.has("hazard")) Sound.play("fate", 0.1);
+  if (kinds.has("drink")) Sound.play("drink", 0.6);
+  if (deaths.length) setTimeout(() => queueFallen(deaths), game.stage?.rolls ? 1300 : 500);
+  if (kinds.has("victory")) Sound.play("victory", deaths.length ? deaths.length * 2.8 + 0.9 : 0.3);
 }
 
 let fallenQueue = [];
@@ -408,10 +672,125 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && !$("#fallen").hidden) { fallenQueue = []; nextFallen(); }
 });
 
-$("#advance-btn").addEventListener("click", () => run(() => busy(async () => {
-  await api(`/games/${currentGameId}/advance`, { method: "POST" });
-  await loadGames();
-})));
+$("#advance-btn").addEventListener("click", advanceGame);
+$("#parade-btn").addEventListener("click", () => currentGame && openParade(currentGame));
+
+// ---- the parade of tributes ---------------------------------------------------
+// One card per tribute: portrait, facts, stats, skills, and the bio read out loud by the
+// browser's own speech synthesis (no audio files, nothing sent anywhere).
+const parade = { list: [], i: 0, game: null, voiceOn: true, timer: null };
+try { parade.voiceOn = localStorage.getItem("hg-voice") !== "0"; } catch {}
+
+function paradeVoice() {
+  if (!("speechSynthesis" in window)) return null;
+  const voices = speechSynthesis.getVoices();
+  const lang = I18N.lang;
+  return voices.find((v) => v.lang.toLowerCase().startsWith(lang) && /google|natural|online/i.test(v.name))
+    || voices.find((v) => v.lang.toLowerCase().startsWith(lang)) || null;
+}
+if ("speechSynthesis" in window) speechSynthesis.addEventListener?.("voiceschanged", () => { if (!$("#parade").hidden) syncVoiceButton(); });
+
+function syncVoiceButton() {
+  const voice = paradeVoice();
+  const btn = $("#parade-voice");
+  btn.disabled = !voice;
+  btn.setAttribute("aria-pressed", String(parade.voiceOn && !!voice));
+  btn.textContent = parade.voiceOn && voice ? t("pa.voice_on") : t("pa.voice_off");
+  $("#parade-voice-note").hidden = !!voice;
+  $("#parade-voice-note").textContent = t("pa.no_voice");
+}
+
+function openParade(game) {
+  parade.game = game;
+  parade.list = [...game.participants].sort((a, b) => a.id - b.id);
+  parade.i = 0;
+  $("#parade").hidden = false;
+  syncVoiceButton();
+  showParadeCard();
+}
+
+function closeParade() {
+  clearTimeout(parade.timer);
+  if ("speechSynthesis" in window) speechSynthesis.cancel();
+  $("#parade").hidden = true;
+}
+
+function showParadeCard() {
+  clearTimeout(parade.timer);
+  const p = parade.list[parade.i];
+  const n = parade.list.length;
+  $("#parade-counter").textContent = t("pa.counter", { i: parade.i + 1, n });
+  $("#parade-portrait").outerHTML = portrait(p).replace('class="portrait"', 'id="parade-portrait" class="portrait"');
+  $("#parade-name").textContent = p.name;
+  const facts = [p.age != null && plural(p.age, "year"), p.height_cm && t("pa.height", { h: p.height_cm })].filter(Boolean);
+  $("#parade-facts").textContent = facts.join(", ");
+  $("#parade-bio").textContent = p.bio;
+  $("#parade-stats").innerHTML = STATS.map((s) => `<div><dt>${esc(I18N.stat(s))}</dt>
+    <dd><span class="bar"><i style="width:${p.stats[s] * 10}%"></i></span><span class="num">${p.stats[s]}</span></dd></div>`).join("");
+  $("#parade-skills").innerHTML = p.skills.length ? p.skills.map((s) => `<span class="chip">${esc(I18N.skill(s))}</span>`).join("")
+    : `<span class="hint inline">${t("trib.no_skills")}</span>`;
+  $("#parade-prev").disabled = parade.i === 0;
+  const last = parade.i === n - 1;
+  const begins = last && parade.game.turn === 0;
+  $("#parade-next").textContent = begins ? t("pa.begin") : last ? t("pa.close") : t("pa.next");
+  $("#parade-next").focus();
+  Sound.play("drum");
+  speakTribute(p);
+}
+
+function speakTribute(p) {
+  if (!("speechSynthesis" in window)) return;
+  speechSynthesis.cancel();
+  const voice = paradeVoice();
+  if (!parade.voiceOn || !voice) return;
+  const facts = [p.age != null && t("pa.say_age", { age: plural(p.age, "year") }),
+                 p.height_cm && t("pa.say_height", { h: plural(p.height_cm, "cm") })].filter(Boolean).join(", ");
+  const text = t("pa.say", { i: parade.i + 1, name: p.name, facts, bio: p.bio }).replace(/\.\s*\./g, ".");
+  const u = new SpeechSynthesisUtterance(text);
+  u.voice = voice;
+  u.lang = voice.lang;
+  u.rate = 0.95;
+  const index = parade.i;
+  u.onend = () => {  // read the next tribute automatically, unless it's the last one
+    if (!$("#parade").hidden && parade.i === index && index < parade.list.length - 1) {
+      parade.timer = setTimeout(() => { parade.i += 1; showParadeCard(); }, 1400);
+    }
+  };
+  setTimeout(() => speechSynthesis.speak(u), 450);  // after the drum
+}
+
+$("#parade-next").addEventListener("click", () => {
+  if (parade.i < parade.list.length - 1) { parade.i += 1; showParadeCard(); return; }
+  const begin = parade.game.turn === 0;
+  closeParade();
+  if (begin && parade.game.id === currentGameId) advanceGame();
+});
+$("#parade-prev").addEventListener("click", () => { if (parade.i > 0) { parade.i -= 1; showParadeCard(); } });
+$("#parade-skip").addEventListener("click", closeParade);
+$("#parade-voice").addEventListener("click", () => {
+  parade.voiceOn = !parade.voiceOn;
+  try { localStorage.setItem("hg-voice", parade.voiceOn ? "1" : "0"); } catch {}
+  syncVoiceButton();
+  if (parade.voiceOn) speakTribute(parade.list[parade.i]);
+  else { clearTimeout(parade.timer); speechSynthesis.cancel(); }
+});
+
+// ---- keyboard: the host runs the party from the laptop --------------------------
+document.addEventListener("keydown", (e) => {
+  if (e.target.closest("input, textarea, select") || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (!$("#parade").hidden) {
+    if (e.key === "Escape") closeParade();
+    if (e.key === "ArrowRight") $("#parade-next").click();
+    if (e.key === "ArrowLeft") $("#parade-prev").click();
+    return;
+  }
+  if (currentTab !== "games" || $("#game-view").hidden || !$("#fallen").hidden) return;
+  const click = (sel) => { const b = document.querySelector(sel); if (b && !b.disabled) { e.preventDefault(); b.click(); } };
+  if (e.key === " " || e.key === "ArrowRight") { if (!e.target.closest("button")) click("#choices [data-next]"); }
+  else if (e.key === "1") click('#choices [data-option="a"]');
+  else if (e.key === "2") click('#choices [data-option="b"]');
+  else if (e.key === "r" || e.key === "R" || e.key === "к" || e.key === "К") click('#choices [data-option="roll"]');
+});
 
 // ---- sound toggle ----------------------------------------------------------
 function syncSoundButton() {

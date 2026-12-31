@@ -1,4 +1,4 @@
-"""Gemini as the party-mode Gamemaker. Same prompts and output schemas as Claude."""
+"""Shared Gemini helpers: a client with timeouts and retries, and a validated JSON call."""
 
 import json
 import logging
@@ -7,10 +7,6 @@ import time
 from google import genai
 from google.genai import errors, types
 from pydantic import BaseModel, ValidationError
-
-from app.director import prompts
-from app.director.claude import DirectorError
-from app.director.schemas import PLAN_TURN_TOOL, RESOLVE_TOOL, Resolution, TurnPlan
 
 log = logging.getLogger(__name__)
 
@@ -23,26 +19,6 @@ def make_client(api_key: str, timeout_s: int = 120) -> genai.Client:
         retry_options=types.HttpRetryOptions(attempts=3, initial_delay=2.0, max_delay=10.0,
                                              http_status_codes=[429, 500, 502, 503, 504]),
     ))
-
-
-class GeminiDirector:
-    def __init__(self, api_key: str, model: str, client: genai.Client | None = None, thinking: str | None = "low"):
-        self.model = model
-        self.thinking = thinking
-        self.client = client or make_client(api_key)
-
-    def plan_turn(self, state: dict, *, language: str, pacing: str) -> TurnPlan:
-        system = prompts.PLAN.format(language=language, pacing=pacing)
-        return self._call(system, PLAN_TURN_TOOL["input_schema"], {"game": state}, TurnPlan)
-
-    def resolve(self, state: dict, event: dict, option: dict, *, language: str, pacing: str) -> Resolution:
-        system = prompts.RESOLVE.format(language=language, pacing=pacing)
-        payload = {"game": state, "event": event, "chosen_option": option}
-        return self._call(system, RESOLVE_TOOL["input_schema"], payload, Resolution)
-
-    def _call[T: BaseModel](self, system: str, schema: dict, payload: dict, model: type[T]) -> T:
-        return call_gemini_json(self.client, self.model, system, schema, payload, model, DirectorError,
-                                thinking=self.thinking, label=f"Gamemaker {model.__name__}")
 
 
 def call_gemini_json[T: BaseModel](client: genai.Client, model_name: str, system: str, schema: dict,

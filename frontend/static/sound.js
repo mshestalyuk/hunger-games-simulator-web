@@ -128,6 +128,64 @@ const Sound = (() => {
       });
     },
 
+    // The parade: a ceremonial drum, a low tom under a short snare rattle.
+    drum(c, out, t) {
+      tone(c, out, { freq: 120, glideTo: 70, t, attack: 0.003, peak: 0.55, decay: 0.45 });
+      const n = c.createBufferSource();
+      n.buffer = noiseBuffer(c, 0.4);
+      const hp = c.createBiquadFilter();
+      hp.type = "highpass";
+      hp.frequency.value = 1800;
+      const g = c.createGain();
+      env(c, g, t, 0.002, 0.18, 0.22);
+      n.connect(hp).connect(g).connect(out);
+      n.start(t);
+      n.stop(t + 0.4);
+    },
+
+    // Dice: a handful of short wooden clicks, slowing down.
+    dice(c, out, t) {
+      let at = t;
+      for (let i = 0; i < 9; i++) {
+        const n = c.createBufferSource();
+        n.buffer = noiseBuffer(c, 0.05);
+        const bp = c.createBiquadFilter();
+        bp.type = "bandpass";
+        bp.frequency.value = 2200 + Math.random() * 1600;
+        bp.Q.value = 6;
+        const g = c.createGain();
+        env(c, g, at, 0.001, 0.35, 0.04);
+        n.connect(bp).connect(g).connect(out);
+        n.start(at);
+        n.stop(at + 0.06);
+        at += 0.05 + i * 0.018;
+      }
+    },
+
+    // A duel is called: two blades meeting, bright and ringing.
+    clash(c, out, t) {
+      [0, 0.12].forEach((dt, k) => {
+        [1870, 2950, 4410, 6230].forEach((f, i) =>
+          tone(c, out, { type: i ? "sine" : "triangle", freq: f * (1 + k * 0.03), t: t + dt, attack: 0.001,
+                         peak: 0.16 / (i + 1), decay: 0.9 - i * 0.15 }));
+      });
+    },
+
+    // Losing HP: a dull body blow.
+    hit(c, out, t) {
+      tone(c, out, { freq: 150, glideTo: 55, t, attack: 0.002, peak: 0.5, decay: 0.3 });
+      const n = c.createBufferSource();
+      n.buffer = noiseBuffer(c, 0.2);
+      const lp = c.createBiquadFilter();
+      lp.type = "lowpass";
+      lp.frequency.value = 500;
+      const g = c.createGain();
+      env(c, g, t, 0.002, 0.3, 0.15);
+      n.connect(lp).connect(g).connect(out);
+      n.start(t);
+      n.stop(t + 0.2);
+    },
+
     // A victor: a short brass-like fanfare (filtered sawtooth), original motif.
     victory(c, out, t) {
       const lp = c.createBiquadFilter();

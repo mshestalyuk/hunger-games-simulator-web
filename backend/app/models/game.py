@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, func
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base, JSONType
@@ -10,7 +10,7 @@ from app.models.tribute import Tribute
 
 class GameMode:
     CLASSIC = "classic"  # hardcoded events, offline, bots allowed
-    PARTY = "party"  # Claude is the Gamemaker; every tribute is a real player; drinking game
+    PARTY = "party"  # duels between real players, drinking game
 
 
 class GameStatus:
@@ -30,11 +30,13 @@ class Game(Base):
     seed: Mapped[int] = mapped_column(Integer)  # makes classic games replayable
     mode: Mapped[str] = mapped_column(String(20), default=GameMode.CLASSIC, server_default=GameMode.CLASSIC)
 
-    # Party mode settings
-    ai_provider: Mapped[str] = mapped_column(String(20), default="claude", server_default="claude")  # Gamemaker
     locale: Mapped[str] = mapped_column(String(5), default="en", server_default="en")  # game texts: en | uk
-    language: Mapped[str] = mapped_column(String(40), default="English", server_default="English")
-    target_days: Mapped[int] = mapped_column(Integer, default=5, server_default="5")  # pacing hint for the AI
+
+    # Party (duel) mode
+    # stage: what the screen shows right now (a duel, its result, an arena event, day/night...)
+    stage: Mapped[dict | None] = mapped_column(JSONType)
+    # plan: the engine's bookkeeping (day, phase, who has fought today, last duel...)
+    plan: Mapped[dict] = mapped_column(JSONType, default=dict, server_default=text("'{}'"))
     max_shots: Mapped[int] = mapped_column(Integer, default=3, server_default="3")  # per player; extra shots become sips
     max_sips: Mapped[int] = mapped_column(Integer, default=30, server_default="30")  # per player; beyond this: water
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -55,10 +57,14 @@ class Game(Base):
 
     @property
     def day(self) -> int:
+        if self.mode == GameMode.PARTY:
+            return (self.plan or {}).get("day", 0)
         return (self.turn + 1) // 2
 
     @property
     def phase(self) -> str:
+        if self.mode == GameMode.PARTY:
+            return (self.plan or {}).get("phase", "night")
         return "day" if self.turn % 2 == 1 else "night"
 
     @property
@@ -109,6 +115,29 @@ class Participant(Base):
     def photo_url(self) -> str | None:
         return self.tribute.photo_url
 
+    # the tribute card (the parade at the start of a party game)
+    @property
+    def age(self) -> int | None:
+        return self.tribute.age
+
+    @property
+    def height_cm(self) -> int | None:
+        return self.tribute.height_cm
+
+    @property
+    def bio(self) -> str:
+        return self.tribute.bio
+
+    @property
+    def skills(self) -> list[str]:
+        return list(self.tribute.skills or [])
+
+    @property
+    def stats(self) -> dict[str, int]:
+        from app.models.tribute import STATS
+
+        return {s: getattr(self.tribute, s) for s in STATS}
+
 
 class GameEvent(Base):
     """Narrative log line."""
@@ -143,7 +172,7 @@ class Choice(Base):
     game_id: Mapped[int] = mapped_column(ForeignKey("games.id", ondelete="CASCADE"), index=True)
     participant_id: Mapped[int] = mapped_column(ForeignKey("participants.id", ondelete="CASCADE"))
     turn: Mapped[int] = mapped_column(Integer)
-    # event: a situation to react to | escape: a fate the player may escape | judge: the group rules pass/fail
+    # event: classic mode | duel: party mode, waiting for a winner (room) or a roll (dice)
     kind: Mapped[str] = mapped_column(String(20), default="event", server_default="event")
     event_key: Mapped[str] = mapped_column(String(50))
     prompt: Mapped[str] = mapped_column(Text)

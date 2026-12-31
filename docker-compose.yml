@@ -30,9 +30,7 @@ services:
       PROFILER: ${PROFILER:-auto}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       PROFILER_MODEL: ${PROFILER_MODEL:-claude-haiku-5-5}
-      # Party mode Gamemaker when the game uses Claude
-      DIRECTOR_MODEL: ${DIRECTOR_MODEL:-claude-sonnet-5-5}
-      # Gemini: Gamemaker and/or bio profiling
+      # Gemini: bio profiling instead of Claude
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-4-hydrogen}
       GEMINI_THINKING: ${GEMINI_THINKING:-low}

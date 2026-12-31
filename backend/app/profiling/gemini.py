@@ -6,7 +6,7 @@ import logging
 from google import genai
 from pydantic import BaseModel
 
-from app.director.gemini import call_gemini_json, make_client
+from app.profiling.gemini_client import call_gemini_json, make_client
 from app.profiling.base import Profile, ProfileInput
 from app.profiling.keywords import KeywordProfiler
 from app.profiling.llm import SYSTEM, TOOL

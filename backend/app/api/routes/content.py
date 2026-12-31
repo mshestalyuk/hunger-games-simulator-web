@@ -1,90 +1,72 @@
+"""Party content: duel games, drink rules, arena events. List (by language), add your own,
+switch any on/off, delete your own. Built-in rows can only be switched off: the seed would
+bring them back on the next restart."""
+
 from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.db import get_session
-from app.models import EventTemplate, PartyTask
-from app.schemas.content import EventTemplateIn, EventTemplateRead, EventToggle, PartyTaskIn, PartyTaskRead
+from app.db import Base, get_session
+from app.models import ArenaEvent, DrinkRule, DuelGame
+from app.schemas.content import (
+    ArenaEventIn,
+    ArenaEventRead,
+    DrinkRuleIn,
+    DrinkRuleRead,
+    DuelGameIn,
+    DuelGameRead,
+    Toggle,
+)
 
 router = APIRouter(prefix="/content", tags=["content"])
 
 BUILTIN_DELETE = "Built-in content can be switched off, not deleted (it would come back on the next restart)."
 
 
-# ---- events -----------------------------------------------------------------------
+def _crud(path: str, model: type[Base], schema_in: type[BaseModel], schema_read: type[BaseModel], label: str) -> None:
+    def list_rows(lang: str | None = None, session: Session = Depends(get_session)):
+        q = select(model).order_by(model.custom.desc(), model.id)
+        return session.scalars(q.where(model.lang == lang) if lang else q).all()
 
-@router.get("/events", response_model=list[EventTemplateRead])
-def list_events(lang: str | None = None, session: Session = Depends(get_session)):
-    q = select(EventTemplate).order_by(EventTemplate.custom.desc(), EventTemplate.title)
-    return session.scalars(q.where(EventTemplate.lang == lang) if lang else q).all()
+    def create_row(data: schema_in, session: Session = Depends(get_session)):  # type: ignore[valid-type]
+        if session.scalar(select(model.id).where(model.key == data.key, model.lang == data.lang)):
+            raise HTTPException(status.HTTP_409_CONFLICT, f"'{data.key}' already exists in '{data.lang}'")
+        row = model(**data.model_dump(), custom=True)
+        session.add(row)
+        session.commit()
+        session.refresh(row)
+        return row
 
+    def get_row(session: Session, row_id: int):
+        row = session.get(model, row_id)
+        if row is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, f"{label} not found")
+        return row
 
-@router.post("/events", response_model=EventTemplateRead, status_code=status.HTTP_201_CREATED)
-def create_event(data: EventTemplateIn, session: Session = Depends(get_session)):
-    """Add your own event. The body uses the same format as app/seed/events.py."""
-    if session.scalar(select(EventTemplate.id).where(EventTemplate.key == data.key, EventTemplate.lang == data.lang)):
-        raise HTTPException(status.HTTP_409_CONFLICT, f"An event with key '{data.key}' already exists in '{data.lang}'")
-    event = EventTemplate(**data.model_dump(), custom=True)
-    session.add(event)
-    session.commit()
-    session.refresh(event)
-    return event
+    def toggle_row(row_id: int, data: Toggle, session: Session = Depends(get_session)):
+        row = get_row(session, row_id)
+        row.enabled = data.enabled
+        session.commit()
+        return row
 
+    def delete_row(row_id: int, session: Session = Depends(get_session)):
+        row = get_row(session, row_id)
+        if not row.custom:
+            raise HTTPException(status.HTTP_409_CONFLICT, BUILTIN_DELETE)
+        session.delete(row)
+        session.commit()
 
-@router.patch("/events/{event_id}", response_model=EventTemplateRead)
-def toggle_event(event_id: int, data: EventToggle, session: Session = Depends(get_session)):
-    event = session.get(EventTemplate, event_id)
-    if event is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Event not found")
-    event.enabled = data.enabled
-    session.commit()
-    return event
-
-
-@router.delete("/events/{event_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_event(event_id: int, session: Session = Depends(get_session)):
-    event = session.get(EventTemplate, event_id)
-    if event is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Event not found")
-    if not event.custom:
-        raise HTTPException(status.HTTP_409_CONFLICT, BUILTIN_DELETE)
-    session.delete(event)
-    session.commit()
-
-
-# ---- party tasks (challenges, dares, toasts) ----------------------------------------
-
-@router.get("/tasks", response_model=list[PartyTaskRead])
-def list_tasks(lang: str | None = None, session: Session = Depends(get_session)):
-    q = select(PartyTask).order_by(PartyTask.kind, PartyTask.custom.desc(), PartyTask.id)
-    return session.scalars(q.where(PartyTask.lang == lang) if lang else q).all()
+    router.add_api_route(f"/{path}", list_rows, methods=["GET"], response_model=list[schema_read],
+                         summary=f"List {label.lower()}s")
+    router.add_api_route(f"/{path}", create_row, methods=["POST"], response_model=schema_read,
+                         status_code=status.HTTP_201_CREATED, summary=f"Add your own {label.lower()}")
+    router.add_api_route(f"/{path}/{{row_id}}", toggle_row, methods=["PATCH"], response_model=schema_read,
+                         summary=f"Switch a {label.lower()} on or off")
+    router.add_api_route(f"/{path}/{{row_id}}", delete_row, methods=["DELETE"], status_code=status.HTTP_204_NO_CONTENT,
+                         summary=f"Delete one of your own {label.lower()}s")
 
 
-@router.post("/tasks", response_model=PartyTaskRead, status_code=status.HTTP_201_CREATED)
-def create_task(data: PartyTaskIn, session: Session = Depends(get_session)):
-    task = PartyTask(**data.model_dump(), custom=True)
-    session.add(task)
-    session.commit()
-    session.refresh(task)
-    return task
-
-
-@router.patch("/tasks/{task_id}", response_model=PartyTaskRead)
-def toggle_task(task_id: int, data: EventToggle, session: Session = Depends(get_session)):
-    task = session.get(PartyTask, task_id)
-    if task is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Task not found")
-    task.enabled = data.enabled
-    session.commit()
-    return task
-
-
-@router.delete("/tasks/{task_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_task(task_id: int, session: Session = Depends(get_session)):
-    task = session.get(PartyTask, task_id)
-    if task is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Task not found")
-    if not task.custom:
-        raise HTTPException(status.HTTP_409_CONFLICT, BUILTIN_DELETE)
-    session.delete(task)
-    session.commit()
+_crud("duel-games", DuelGame, DuelGameIn, DuelGameRead, "Duel game")
+_crud("drink-rules", DrinkRule, DrinkRuleIn, DrinkRuleRead, "Drink rule")
+_crud("arena-events", ArenaEvent, ArenaEventIn, ArenaEventRead, "Arena event")

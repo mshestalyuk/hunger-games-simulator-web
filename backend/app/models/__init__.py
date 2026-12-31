@@ -1,5 +1,5 @@
 from app.models.arena import Arena
-from app.models.content import EventTemplate, PartyTask
+from app.models.content import ArenaEvent, DrinkRule, DuelGame
 from app.models.game import (
     Choice,
     ChoiceStatus,
@@ -14,16 +14,17 @@ from app.models.tribute import STATS, Tribute
 
 __all__ = [
     "Arena",
+    "ArenaEvent",
     "Choice",
     "ChoiceStatus",
     "Drink",
-    "EventTemplate",
+    "DrinkRule",
+    "DuelGame",
     "Game",
     "GameEvent",
     "GameMode",
     "GameStatus",
     "Participant",
-    "PartyTask",
     "STATS",
     "Tribute",
 ]

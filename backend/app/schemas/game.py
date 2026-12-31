@@ -22,10 +22,7 @@ class GameCreate(BaseModel):
 
     # party mode only
     players_are_adults: bool = Field(default=False, description="Required for party mode")
-    ai_provider: Literal["claude", "gemini", "builtin"] | None = Field(
-        default=None, description="Party mode Gamemaker. Default: Claude or Gemini if a key is set, else built-in events")
-    language: str = Field(default="English", max_length=40)
-    target_days: int = Field(default=5, ge=2, le=15)
+    pace: Literal["short", "normal", "long"] = Field(default="normal", description="How hard duels hit")
     max_shots: int = Field(default=3, ge=0, le=10, description="Per player; extra shots become sips")
     max_sips: int = Field(default=30, ge=0, le=100, description="Per player; beyond this, drinks are water")
 
@@ -54,6 +51,12 @@ class ParticipantRead(BaseModel):
     sober: bool
     sips: int
     shots: int
+    # the tribute card, for the parade
+    age: int | None
+    height_cm: int | None
+    bio: str
+    skills: list[str]
+    stats: dict[str, int]
 
 
 class ChoiceRead(BaseModel):
@@ -110,12 +113,10 @@ class DrinkRead(BaseModel):
 
 
 class GameDetail(GameSummary):
-    ai_provider: str
-    locale: str
-    language: str
-    target_days: int
     max_shots: int
     max_sips: int
     arena: ArenaRead
     participants: list[ParticipantRead]
     pending_choices: list[ChoiceRead]
+    stage: dict | None  # party mode: what the screen shows now (see app/engine/duel.py)
+    plan: dict  # party mode: day, phase, wins/losses ("record")
