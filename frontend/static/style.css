@@ -1,28 +1,229 @@
-/* Deliberately minimal. Replace when you design the real UI. */
-body { font-family: system-ui, sans-serif; max-width: 1100px; margin: 1rem auto; padding: 0 1rem; }
-nav button { margin-right: .25rem; }
-form label { display: block; margin: .3rem 0; }
-fieldset label { display: inline-block; margin-right: .75rem; }
-fieldset input { width: 3.5rem; }
-table { border-collapse: collapse; margin: .5rem 0; }
-td, th { border: 1px solid #ccc; padding: .25rem .5rem; text-align: left; vertical-align: top; }
-img.thumb { width: 40px; height: 40px; object-fit: cover; }
-.dead { opacity: .45; }
-.notes { font-size: .8rem; color: #555; margin: 0; padding-left: 1rem; }
-#preview { border: 1px dashed #999; padding: .25rem .5rem; margin: .5rem 0; }
-#preview:empty { display: none; }
-.error { color: #b00; }
-.choice { border: 2px solid #c60; padding: .5rem; margin: .5rem 0; }
-.choice.escape { border-color: #b00; background: #fff4f4; }
-.choice.judge { border-color: #06c; background: #f2f7ff; }
-.choice .tag { font-size: .75rem; text-transform: uppercase; color: #666; }
-#busy { margin-left: .5rem; font-style: italic; }
-#log li.drink { color: #8a5a00; }
-#log li.fate { color: #b00; font-style: italic; }
-#log li.escape { color: #070; }
-#log li.narration { font-style: italic; }
-.choice button { display: block; margin: .25rem 0; }
-#log li.death { color: #b00; }
-#log li.system { font-weight: bold; margin-top: .5rem; }
-#log li.hazard { color: #c60; }
-#log li.victory { font-weight: bold; color: #070; }
+/* Capitol vs districts: carved Roman capitals (Forum) for the spectacle,
+   a sturdy condensed sans (Fira Sans Condensed) for everything you touch.
+   Fonts are bundled (SIL OFL, see fonts/) and cover Cyrillic. */
+
+@font-face { font-family: "Forum"; font-display: swap; src: url(fonts/forum-latin-400-normal.woff2) format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Forum"; font-display: swap; src: url(fonts/forum-latin-ext-400-normal.woff2) format("woff2"); unicode-range: U+0100-02AF, U+0304, U+0308, U+0329, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: "Forum"; font-display: swap; src: url(fonts/forum-cyrillic-400-normal.woff2) format("woff2"); unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
+@font-face { font-family: "Forum"; font-display: swap; src: url(fonts/forum-cyrillic-ext-400-normal.woff2) format("woff2"); unicode-range: U+0460-052F, U+1C80-1C88, U+20B4, U+2DE0-2DFF, U+A640-A69F, U+FE2E-FE2F; }
+@font-face { font-family: "Fira Sans Condensed"; font-weight: 400; font-display: swap; src: url(fonts/fira-sans-condensed-latin-400-normal.woff2) format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Fira Sans Condensed"; font-weight: 400; font-display: swap; src: url(fonts/fira-sans-condensed-latin-ext-400-normal.woff2) format("woff2"); unicode-range: U+0100-02AF, U+0304, U+0308, U+0329, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: "Fira Sans Condensed"; font-weight: 400; font-display: swap; src: url(fonts/fira-sans-condensed-cyrillic-400-normal.woff2) format("woff2"); unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
+@font-face { font-family: "Fira Sans Condensed"; font-weight: 600; font-display: swap; src: url(fonts/fira-sans-condensed-latin-600-normal.woff2) format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Fira Sans Condensed"; font-weight: 600; font-display: swap; src: url(fonts/fira-sans-condensed-latin-ext-600-normal.woff2) format("woff2"); unicode-range: U+0100-02AF, U+0304, U+0308, U+0329, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: "Fira Sans Condensed"; font-weight: 600; font-display: swap; src: url(fonts/fira-sans-condensed-cyrillic-600-normal.woff2) format("woff2"); unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
+@font-face { font-family: "Fira Sans Condensed"; font-weight: 700; font-display: swap; src: url(fonts/fira-sans-condensed-latin-700-normal.woff2) format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Fira Sans Condensed"; font-weight: 700; font-display: swap; src: url(fonts/fira-sans-condensed-latin-ext-700-normal.woff2) format("woff2"); unicode-range: U+0100-02AF, U+0304, U+0308, U+0329, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: "Fira Sans Condensed"; font-weight: 700; font-display: swap; src: url(fonts/fira-sans-condensed-cyrillic-700-normal.woff2) format("woff2"); unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
+
+:root {
+  --soot: #1d1813;      /* background: burnt wood */
+  --char: #2a221b;      /* panels */
+  --char-2: #362c22;    /* raised controls */
+  --ash: #ebe2d2;       /* text */
+  --ash-dim: #b2a690;   /* secondary text */
+  --bronze: #c39549;    /* events, primary actions */
+  --blood: #a3261f;     /* fates, deaths */
+  --ember: #e8702d;     /* focus and fire glow only */
+  --steel: #7895a2;     /* the group decides */
+  --grass: #93b37c;     /* escapes */
+  --line: rgb(195 149 73 / 0.28);
+
+  --display: "Forum", "Trajan Pro", Georgia, serif;
+  --ui: "Fira Sans Condensed", "Arial Narrow", system-ui, sans-serif;
+
+  /* modular scale, ratio 1.25 */
+  --s-1: 0.8rem; --s0: 1rem; --s1: 1.25rem; --s2: 1.563rem; --s3: 1.953rem; --s4: 2.441rem; --s5: 3.052rem;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+html { background: var(--soot); color-scheme: dark; }
+body {
+  margin: 0;
+  font: 400 var(--s0)/1.5 var(--ui);
+  color: var(--ash);
+  min-height: 100vh;
+  /* a fire burning somewhere below the horizon, and grain */
+  background:
+    radial-gradient(120% 60% at 50% 115%, rgb(232 112 45 / 0.16), transparent 60%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 .07 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"),
+    var(--soot);
+  background-attachment: fixed;
+}
+
+h1, h2, h3 { font-family: var(--display); font-weight: 400; line-height: 1.15; letter-spacing: 0.02em; margin: 0; }
+h2 { font-size: var(--s3); margin: 2.2rem 0 1rem; }
+h3 { font-size: var(--s1); margin: 1.6rem 0 0.6rem; color: var(--ash-dim); }
+p { margin: 0 0 0.6rem; }
+a { color: var(--bronze); }
+.hint { color: var(--ash-dim); font-size: var(--s-1); font-weight: 400; display: block; }
+
+/* ---- masthead ------------------------------------------------------------ */
+.masthead {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 2rem;
+  padding: 1.4rem clamp(1rem, 4vw, 3rem) 1rem;
+  border-bottom: 1px solid var(--line);
+}
+.wordmark {
+  font-size: clamp(var(--s3), 4.5vw, var(--s5));
+  letter-spacing: 0.06em;
+  color: #e4d3ad;
+  text-shadow: 0 1px 0 #000, 0 0 24px rgb(232 112 45 / 0.35);
+  margin-right: auto;
+}
+nav { display: flex; gap: 0.25rem; flex-wrap: wrap; }
+nav button, .sound {
+  background: none; border: 0; border-bottom: 2px solid transparent; color: var(--ash-dim);
+  font: 600 var(--s0) var(--ui); padding: 0.4rem 0.6rem; cursor: pointer;
+}
+nav button:hover, nav button[aria-current="page"] { color: var(--ash); border-bottom-color: var(--bronze); }
+.sound { border: 1px solid var(--line); border-radius: 2px; }
+.sound[aria-pressed="false"] { color: #7d725f; text-decoration: line-through; }
+
+main { padding: 0 clamp(1rem, 4vw, 3rem) 4rem; max-width: 1280px; margin: 0 auto; }
+.error { margin: 1rem 0; padding: 0.7rem 1rem; border-left: 4px solid var(--blood); background: rgb(163 38 31 / 0.18); }
+
+/* ---- controls ------------------------------------------------------------ */
+button, input, select, textarea { font: inherit; color: inherit; }
+button {
+  background: var(--char-2); border: 1px solid var(--line); border-radius: 2px;
+  padding: 0.5rem 0.9rem; cursor: pointer; font-weight: 600;
+}
+button:hover:not(:disabled) { border-color: var(--bronze); }
+button:disabled { opacity: 0.45; cursor: not-allowed; }
+button.primary { background: var(--bronze); color: #1d1308; border-color: var(--bronze); }
+button.primary:hover:not(:disabled) { background: #d6a857; }
+:focus-visible { outline: 2px solid var(--ember); outline-offset: 2px; }
+
+input, select, textarea {
+  width: 100%; background: #14110d; border: 1px solid #4a3e30; border-radius: 2px;
+  padding: 0.5rem 0.6rem; margin-top: 0.25rem;
+  font-size: var(--s0); font-weight: 400; color: var(--ash);
+}
+input[type="checkbox"] { width: auto; accent-color: var(--bronze); margin: 0 0.4rem 0 0; }
+input[type="file"] { padding: 0.35rem; }
+label { display: block; font-weight: 600; font-size: var(--s-1); color: var(--ash-dim); }
+label.check { display: flex; align-items: center; color: var(--ash); font-size: var(--s0); }
+
+.panel { background: var(--char); border: 1px solid var(--line); padding: 1.25rem; }
+.form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 1rem 1.25rem; }
+.form-grid .wide { grid-column: 1 / -1; }
+.actions { display: flex; gap: 0.6rem; flex-wrap: wrap; }
+fieldset { border: 1px solid var(--line); padding: 1rem; margin: 0; }
+legend { font-family: var(--display); font-size: var(--s1); padding: 0 0.4rem; color: var(--ash); }
+.count { font-weight: 600; margin: 0.2rem 0 0.5rem; }
+
+/* ---- tables -------------------------------------------------------------- */
+table { border-collapse: collapse; width: 100%; font-size: 0.95rem; }
+th { text-align: left; color: var(--ash-dim); font-weight: 600; border-bottom: 1px solid var(--bronze); padding: 0.4rem 0.5rem; }
+td { border-bottom: 1px solid #3b3026; padding: 0.5rem; vertical-align: top; }
+td.num { font-variant-numeric: tabular-nums; text-align: center; }
+img.thumb { width: 44px; height: 44px; object-fit: cover; filter: sepia(0.25); display: block; }
+.notes { font-size: var(--s-1); color: var(--ash-dim); margin: 0.2rem 0 0; padding-left: 1rem; }
+#preview:not(:empty) { margin-top: 1rem; border: 1px dashed var(--bronze); padding: 0.75rem 1rem; }
+.bio-cell { max-width: 34ch; color: var(--ash-dim); }
+
+/* ---- game ---------------------------------------------------------------- */
+#game-list ul { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 0.4rem 1.2rem; }
+.game-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 1rem; margin: 1.5rem 0 1rem; }
+.game-head h2 { margin: 0; font-size: var(--s4); }
+.status { color: var(--ash-dim); margin: 0.3rem 0 0; }
+.advance { text-align: right; }
+.advance .primary { font-size: var(--s1); padding: 0.7rem 1.3rem; }
+.busy { color: var(--ember); margin: 0.4rem 0 0; font-style: italic; }
+
+.game-grid { display: grid; gap: 1.5rem; }
+@media (min-width: 900px) { .game-grid { grid-template-columns: minmax(0, 1.7fr) minmax(280px, 1fr); align-items: start; } }
+
+/* cards waiting for an answer: bronze = event, blood = fate, steel = the room decides */
+.choice {
+  --tone: var(--bronze);
+  background: var(--char); border: 1px solid var(--line); border-left: 6px solid var(--tone);
+  padding: 1rem 1.2rem 1.1rem; margin-bottom: 1rem;
+}
+.choice .who { font-family: var(--display); font-size: var(--s2); display: block; margin-bottom: 0.2rem; }
+.choice .kind { color: var(--tone); font-weight: 600; font-size: var(--s-1); display: block; }
+.choice .prompt { font-size: var(--s1); line-height: 1.45; max-width: 62ch; margin: 0.4rem 0 0.9rem; }
+.choice .options { display: grid; gap: 0.5rem; }
+.choice .options button { text-align: left; font-size: 1.05rem; padding: 0.7rem 1rem; }
+.choice .options button:hover:not(:disabled) { border-color: var(--tone); background: #3f3226; }
+.choice.escape { --tone: var(--blood); background: linear-gradient(90deg, rgb(163 38 31 / 0.22), var(--char) 70%); animation: dread 2.4s ease-in-out infinite; }
+.choice.judge { --tone: var(--steel); background: linear-gradient(90deg, rgb(120 149 162 / 0.16), var(--char) 70%); }
+@keyframes dread { 50% { box-shadow: 0 0 28px -6px rgb(163 38 31 / 0.7); } }
+.victor-panel { display: flex; gap: 1.4rem; align-items: center; padding: 1.4rem; background: var(--char);
+  border: 1px solid var(--bronze); box-shadow: 0 0 50px -18px var(--ember); }
+.victor-panel .portrait { width: 120px; height: 120px; font-size: 3rem; flex: none; }
+.victor-name { font-family: var(--display); font-size: var(--s4); color: #f0d48f; margin: 0; line-height: 1.1; }
+.waiting { color: var(--ash-dim); font-style: italic; padding: 1rem 0; }
+
+/* roster */
+#roster { display: grid; gap: 0.5rem; }
+.token { display: grid; grid-template-columns: 52px 1fr; gap: 0.7rem; align-items: center; padding: 0.45rem; background: var(--char); border: 1px solid #3b3026; }
+.token .name { font-weight: 700; display: flex; justify-content: space-between; gap: 0.5rem; }
+.token .meta { color: var(--ash-dim); font-size: var(--s-1); }
+.portrait {
+  width: 52px; height: 52px; display: grid; place-items: center; overflow: hidden;
+  background: #4a3c2c; color: #e4d3ad; font-family: var(--display); font-size: 1.4rem;
+}
+.portrait img { width: 100%; height: 100%; object-fit: cover; filter: sepia(0.2); }
+.bar { height: 5px; background: #120f0b; margin: 0.3rem 0 0.2rem; }
+.bar i { display: block; height: 100%; background: var(--bronze); }
+.bar i.low { background: var(--blood); }
+.token.dead { opacity: 0.55; }
+.token.dead .portrait { filter: grayscale(1); }
+.token.dead .name span:first-child { text-decoration: line-through; text-decoration-color: var(--blood); }
+.token.victor { border-color: var(--bronze); box-shadow: 0 0 0 1px var(--bronze), 0 0 30px -8px var(--ember); }
+
+/* the sky: faces of the fallen, projected over the arena at night */
+.sky {
+  margin-top: 1.2rem; padding: 1rem 1.2rem; min-height: 96px;
+  display: flex; gap: 1rem; align-items: center; overflow-x: auto;
+  background:
+    radial-gradient(1px 1px at 12% 30%, #fff8, transparent), radial-gradient(1px 1px at 37% 70%, #fff6, transparent),
+    radial-gradient(1.5px 1.5px at 64% 22%, #fff9, transparent), radial-gradient(1px 1px at 88% 60%, #fff5, transparent),
+    radial-gradient(1px 1px at 76% 85%, #fff4, transparent), radial-gradient(1px 1px at 23% 82%, #fff5, transparent),
+    linear-gradient(180deg, #0b1220, #1b2433 80%, #2a221b);
+  border: 1px solid #2b3546;
+}
+.sky .empty { color: #8796ad; font-style: italic; margin: 0; }
+.sky figure { margin: 0; text-align: center; flex: none; width: 72px; }
+.sky .portrait { width: 60px; height: 60px; margin: 0 auto; filter: grayscale(1) brightness(1.15); opacity: 0.7; background: #34405a; mix-blend-mode: screen; }
+.sky figcaption { font-size: 0.72rem; color: #b9c4d6; line-height: 1.2; margin-top: 0.3rem; }
+
+/* arena feed */
+.feed { list-style: none; padding: 0; margin: 0; max-width: 75ch; }
+.feed li { padding: 0.3rem 0 0.3rem 0.9rem; border-left: 2px solid #3b3026; }
+.feed li.system { color: var(--ash-dim); font-style: italic; border: 0; padding-left: 0; }
+.feed li.phase { font-family: var(--display); font-size: var(--s2); font-style: normal; color: #e4d3ad; padding: 1.2rem 0 0.3rem; }
+.feed li.death { color: #f08a80; border-left-color: var(--blood); font-weight: 600; }
+.feed li.fate { color: #e7a39b; font-style: italic; border-left-color: var(--blood); }
+.feed li.escape { color: var(--grass); border-left-color: var(--grass); }
+.feed li.drink { color: #e0b35f; }
+.feed li.hazard { color: #f0a066; border-left-color: var(--ember); }
+.feed li.narration { font-style: italic; color: var(--ash-dim); }
+.feed li.victory { font-family: var(--display); font-size: var(--s3); color: #f0d48f; border: 0; padding: 1.4rem 0; text-shadow: 0 0 22px rgb(232 112 45 / 0.5); }
+
+/* the cannon moment */
+.fallen {
+  position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; cursor: pointer;
+  background: radial-gradient(circle at 50% 45%, rgb(30 24 18 / 0.92), rgb(0 0 0 / 0.97));
+  animation: fall-in 0.5s ease-out;
+}
+.fallen[hidden] { display: none; }
+.fallen-card { text-align: center; padding: 2rem; }
+.fallen .portrait { width: 190px; height: 190px; margin: 0 auto 1.2rem; font-size: 4.5rem; filter: grayscale(1) contrast(1.1); box-shadow: 0 0 60px -10px rgb(163 38 31 / 0.8); }
+.fallen-name { font-family: var(--display); font-size: clamp(var(--s3), 7vw, var(--s5)); margin: 0; letter-spacing: 0.04em; }
+.fallen-cause { color: #e7a39b; font-size: var(--s1); max-width: 40ch; margin: 0.5rem auto 0; }
+@keyframes fall-in { from { opacity: 0; transform: scale(1.04); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .choice.escape, .fallen { animation: none; }
+}
+@media (max-width: 600px) {
+  .advance { text-align: left; width: 100%; }
+  .advance .primary { width: 100%; }
+  .choice .prompt { font-size: var(--s0); }
+}
+.fallen:focus { outline: none; }

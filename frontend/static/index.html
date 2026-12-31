@@ -7,85 +7,116 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <h1>Hunger Games Simulator</h1>
-  <nav>
-    <button data-tab="tributes">Tributes</button>
-    <button data-tab="arenas">Arenas</button>
-    <button data-tab="new-game">New game</button>
-    <button data-tab="games">Games</button>
-  </nav>
-  <p id="error" class="error" hidden></p>
+  <header class="masthead">
+    <h1 class="wordmark">Hunger Games Simulator</h1>
+    <nav aria-label="Sections">
+      <button data-tab="tributes">Tributes</button>
+      <button data-tab="arenas">Arenas</button>
+      <button data-tab="new-game">New game</button>
+      <button data-tab="games">Games</button>
+    </nav>
+    <button id="sound-btn" class="sound" type="button" aria-pressed="true">Sound on</button>
+  </header>
 
-  <!-- Tributes -->
-  <section id="tributes">
-    <h2>Add tribute</h2>
-    <form id="tribute-form">
-      <label>Name <input name="name" required maxlength="100"></label>
-      <label>Age <input name="age" type="number" min="0" max="150"></label>
-      <label>Gender <input name="gender" maxlength="20"></label>
-      <label>Height (cm) <input name="height_cm" type="number" min="40" max="260"></label>
-      <label>Bio <small>(stats and skills are generated from this)</small><br>
-        <textarea name="bio" rows="4" cols="70" required maxlength="4000"
-          placeholder="e.g. Grew up in a village, hunts with a bow, very quiet. Can't swim."></textarea></label>
-      <label>Photo <input name="photo" type="file" accept="image/*"></label>
-      <button type="button" id="preview-btn">Preview stats</button>
-      <button type="submit">Add tribute</button>
-    </form>
-    <div id="preview"></div>
-    <h2>All tributes</h2>
-    <div id="tribute-list"></div>
-  </section>
+  <main>
+    <p id="error" class="error" role="alert" hidden></p>
 
-  <!-- Arenas -->
-  <section id="arenas" hidden>
-    <h2>Arenas</h2>
-    <div id="arena-list"></div>
-  </section>
+    <!-- Tributes -->
+    <section id="tributes">
+      <h2>Reap a tribute</h2>
+      <form id="tribute-form" class="panel form-grid">
+        <label>Name <input name="name" required maxlength="100"></label>
+        <label>Age <input name="age" type="number" min="0" max="150"></label>
+        <label>Gender <input name="gender" maxlength="20"></label>
+        <label>Height (cm) <input name="height_cm" type="number" min="40" max="260"></label>
+        <label class="wide">Bio
+          <span class="hint">Stats and skills are read from this. Strengths, weaknesses, quirks, everything counts.</span>
+          <textarea name="bio" rows="4" required maxlength="4000"
+            placeholder="Grew up in a village, hunts with a bow, very quiet. Can't swim."></textarea></label>
+        <label class="wide">Photo <input name="photo" type="file" accept="image/*"></label>
+        <div class="wide actions">
+          <button type="submit" class="primary">Add tribute</button>
+          <button type="button" id="preview-btn">Preview stats</button>
+        </div>
+      </form>
+      <div id="preview"></div>
+      <h2>The tributes</h2>
+      <div id="tribute-list"></div>
+    </section>
 
-  <!-- New game -->
-  <section id="new-game" hidden>
-    <h2>New game</h2>
-    <form id="game-form">
-      <label>Name <input name="name" required value="The Games"></label>
-      <label>Arena <select name="arena_id" id="arena-select" required></select></label>
-      <label>Mode
-        <select name="mode" id="mode-select">
-          <option value="classic">Classic (built-in events, works offline)</option>
-          <option value="party">Party: AI Gamemaker drinking game (needs API key)</option>
-        </select></label>
-      <fieldset id="party-settings" hidden>
-        <legend>Party settings</legend>
-        <label>Story language <input name="language" value="English" maxlength="40"></label>
-        <label>Planned length (days) <input name="target_days" type="number" min="2" max="15" value="5"></label>
-        <label>Max shots per player <input name="max_shots" type="number" min="0" max="10" value="3"></label>
-        <label>Max sips per player (then water) <input name="max_sips" type="number" min="0" max="100" value="30"></label>
-        <label><input type="checkbox" name="players_are_adults"> All players are of legal drinking age</label>
-      </fieldset>
-      <label id="seed-label">Seed (optional) <input name="seed" type="number"></label>
-      <p id="entry-help">Pick 2–12 tributes. Tick "you decide" for the ones whose choices you'll make; the rest are bots.</p>
-      <p><strong id="entry-count"></strong></p>
-      <table id="entry-table"></table>
-      <button type="submit">Start game</button>
-    </form>
-  </section>
+    <!-- Arenas -->
+    <section id="arenas" hidden>
+      <h2>Arenas</h2>
+      <div id="arena-list"></div>
+    </section>
 
-  <!-- Games -->
-  <section id="games" hidden>
-    <h2>Games</h2>
-    <div id="game-list"></div>
-    <div id="game-view" hidden>
-      <h2 id="game-title"></h2>
-      <p id="game-status"></p>
-      <button id="advance-btn">Advance to next phase</button>
-      <span id="busy" hidden>The Gamemaker is thinking…</span>
-      <div id="choices"></div>
-      <h3>Tributes</h3>
-      <table id="participants"></table>
-      <h3>Log</h3>
-      <ol id="log"></ol>
+    <!-- New game -->
+    <section id="new-game" hidden>
+      <h2>Start the Games</h2>
+      <form id="game-form" class="panel form-grid">
+        <label>Name <input name="name" required value="The Games"></label>
+        <label>Arena <select name="arena_id" id="arena-select" required></select></label>
+        <label class="wide">Mode
+          <select name="mode" id="mode-select">
+            <option value="classic">Classic: built-in events, works offline</option>
+            <option value="party">Party: AI Gamemaker drinking game (needs an API key)</option>
+          </select></label>
+        <fieldset id="party-settings" class="wide form-grid" hidden>
+          <legend>Party rules</legend>
+          <label>Story language <input name="language" value="English" maxlength="40"></label>
+          <label>Planned length (days) <input name="target_days" type="number" min="2" max="15" value="5"></label>
+          <label>Max shots per player <input name="max_shots" type="number" min="0" max="10" value="3"></label>
+          <label>Max sips per player, then water <input name="max_sips" type="number" min="0" max="100" value="30"></label>
+          <label class="wide check"><input type="checkbox" name="players_are_adults"> All players are of legal drinking age</label>
+        </fieldset>
+        <label id="seed-label">Seed (optional) <input name="seed" type="number"></label>
+        <div class="wide">
+          <p id="entry-help" class="hint"></p>
+          <p id="entry-count" class="count"></p>
+          <table id="entry-table"></table>
+        </div>
+        <div class="wide actions"><button type="submit" class="primary">Start the Games</button></div>
+      </form>
+    </section>
+
+    <!-- Games -->
+    <section id="games" hidden>
+      <h2>Games</h2>
+      <div id="game-list"></div>
+      <div id="game-view" hidden>
+        <div id="sky" class="sky" aria-label="The fallen"></div>
+        <div class="game-head">
+          <div>
+            <h2 id="game-title"></h2>
+            <p id="game-status" class="status"></p>
+          </div>
+          <div class="advance">
+            <button id="advance-btn" class="primary">Advance to the next phase</button>
+            <p id="busy" class="busy" hidden>The Gamemaker is deciding…</p>
+          </div>
+        </div>
+        <div class="game-grid">
+          <div id="choices" aria-live="polite"></div>
+          <aside>
+            <h3>Tributes</h3>
+            <div id="roster"></div>
+          </aside>
+        </div>
+        <h3>Arena feed</h3>
+        <ol id="log" class="feed"></ol>
+      </div>
+    </section>
+  </main>
+
+  <div id="fallen" class="fallen" role="dialog" aria-modal="true" aria-labelledby="fallen-name" hidden>
+    <div class="fallen-card">
+      <div id="fallen-portrait" class="portrait"></div>
+      <p id="fallen-name" class="fallen-name"></p>
+      <p id="fallen-cause" class="fallen-cause"></p>
     </div>
-  </section>
+  </div>
 
+  <script src="sound.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

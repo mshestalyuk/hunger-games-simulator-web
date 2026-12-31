@@ -83,7 +83,10 @@ hunger-games/
 │   │   │   └── policies.py     # how bots decide (ML hook)
 │   │   └── seed/arenas.py      # arena "database"
 │   └── tests/
-└── frontend/                   # bare-minimum static UI (plain HTML/JS) behind nginx
+└── frontend/static/            # plain HTML/CSS/JS behind nginx, no build step
+    ├── app.js                  # UI logic
+    ├── sound.js                # arena sounds, synthesized in the browser (no audio files)
+    └── fonts/                  # Forum + Fira Sans Condensed, bundled (SIL OFL), Latin + Cyrillic
 ```
 
 ## How the simulation works
@@ -155,6 +158,15 @@ Create a game with mode **Party**, tick "all players are of legal drinking age",
 **Safety net for bad AI output**: everything Claude returns is parsed and clamped (`director/schemas.py`) and checked against the real game state. Unknown or dead players are ignored, a player missing from the plan just "lies low", invalid output is retried once, and if the API fails the turn is rolled back (HTTP 502) so you can simply press the button again.
 
 Party mode is not replayable (no seed), and each phase costs one Claude call plus one per answered event.
+
+## Look and sound
+
+The UI is an original take on a dystopian arena, not a copy of any film: no movie sounds, music, logos or quotes.
+
+- **Type:** Forum (carved Roman capitals) for headings, Fira Sans Condensed for everything you interact with. Both are bundled, so the UI works offline, and both cover Cyrillic.
+- **Colour means something:** bronze cards are events, red cards are fates, steel-blue cards are for the whole room to judge.
+- **The cannon moment:** when a tribute dies, the screen darkens and shows their portrait and cause of death. Their face then joins the night-sky band of the fallen above the game. Click to skip one, or press Esc to skip them all.
+- **Sounds** (`sound.js`) are generated live with the Web Audio API: a cannon for each death, a gong at dawn, wind at nightfall, a low swell when a fate card appears, a chime when someone escapes, a glass clink for drinks, and a short fanfare for the victor. Toggle with the Sound button; the setting is remembered per browser.
 
 ## ML hook
 
